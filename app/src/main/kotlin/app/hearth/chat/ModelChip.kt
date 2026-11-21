@@ -39,6 +39,9 @@ import app.hearth.designsystem.isLargeFont
  * [isEffortProminent] shows the effort in the brand colour, as research is, so that it is plain what the next
  * message will set off.
  */
+/** How strongly the effort is drawn beside the model's name on the chip. */
+private const val EFFORT_ALPHA = 0.78f
+
 @Composable
 internal fun ModelChip(name: String, effort: String, label: String, modifier: Modifier = Modifier, isEffortProminent: Boolean = false, onClick: () -> Unit) {
     val colors = HearthTheme.colors
@@ -49,7 +52,8 @@ internal fun ModelChip(name: String, effort: String, label: String, modifier: Mo
         .heightIn(min = HearthTheme.sizes.controlS)
         // Two lines in a pill would be an oval, so the stacked chip has the field's corners.
         .clip(if (isLarge) HearthTheme.shapes.field else HearthTheme.shapes.pill)
-        .background(colors.bubble)
+        // The brand colour, as the voice button beside it, so the two read as a pair.
+        .background(colors.pine)
         .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
         .padding(horizontal = HearthTheme.spacing.xl, vertical = HearthTheme.spacing.xxs)
     val nameRoom = Modifier.widthIn(max = HearthTheme.sizes.chipLabelMaxWidth)
@@ -57,7 +61,8 @@ internal fun ModelChip(name: String, effort: String, label: String, modifier: Mo
         if (effort.isNotEmpty()) {
             Text(
                 effort,
-                color = if (isEffortProminent) colors.pine else colors.mute,
+                // Quieter than the name, except where it must stand out, as research does.
+                color = if (isEffortProminent) colors.onPine else colors.onPine.copy(alpha = EFFORT_ALPHA),
                 style = HearthTheme.type.footnote,
                 maxLines = 1,
                 softWrap = false,
@@ -68,12 +73,12 @@ internal fun ModelChip(name: String, effort: String, label: String, modifier: Mo
     if (isLarge) {
         // Large text has no room for both on one line, so the effort goes under the name rather than squeezing it.
         Column(chip, verticalArrangement = Arrangement.Center) {
-            MiddleTruncatedText(name, colors.ink, HearthTheme.type.footnoteStrong, nameRoom)
+            MiddleTruncatedText(name, colors.onPine, HearthTheme.type.footnoteStrong, nameRoom)
             effortText()
         }
     } else {
         Row(chip, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HearthTheme.spacing.s)) {
-            MiddleTruncatedText(name, colors.ink, HearthTheme.type.footnoteStrong, Modifier.weight(1f, fill = false).then(nameRoom))
+            MiddleTruncatedText(name, colors.onPine, HearthTheme.type.footnoteStrong, Modifier.weight(1f, fill = false).then(nameRoom))
             effortText()
         }
     }

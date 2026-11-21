@@ -175,7 +175,7 @@ internal fun AttachMenu(
         }
     }
 
-    HearthIconButton(Icons.Outlined.Add, stringResource(R.string.composer_attach), tint = HearthTheme.colors.mute) { isOpen = true }
+    HearthIconButton(Icons.Outlined.Add, stringResource(R.string.composer_attach), tint = HearthTheme.colors.ink) { isOpen = true }
     if (isOpen) {
         val configuration = AttachmentSheetConfiguration(
             // The photo library is a button in the sheet's heading, so the first card holds the camera and files. The
@@ -244,7 +244,7 @@ internal fun DictationButton(isDictating: Boolean, presenter: ChatPresenter) {
     val scope = rememberCoroutineScope()
     val requestMicrophone = rememberMicrophoneRequest()
     val label = stringResource(if (isDictating) R.string.composer_stop_dictation else R.string.composer_dictate)
-    HearthIconButton(Icons.Outlined.Mic, label, tint = if (isDictating) colors.danger else colors.mute) {
+    HearthIconButton(Icons.Outlined.Mic, label, tint = if (isDictating) colors.danger else colors.ink) {
         if (isDictating) {
             presenter.dictationAction()
         } else {
