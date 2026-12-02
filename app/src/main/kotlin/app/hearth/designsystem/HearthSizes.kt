@@ -60,6 +60,12 @@ class HearthSizes {
     /** The most room, each way, a picture the app made takes in a reply. */
     val pictureMaxSide: Dp = 420.dp
 
+    /** The ring in the chat's bar that shows how much of the cloud plan is used, inside its button. */
+    val usageRing: Dp = 30.dp
+
+    /** The bar that shows how full one of the cloud plan's limits is. */
+    val usageBar: Dp = 8.dp
+
     /** The dot that shows whether the server can be reached. */
     val statusDot: Dp = 8.dp
 
@@ -129,6 +135,9 @@ class HearthStrokes {
 
     /** The bar beside a quotation. */
     val accent: Dp = 3.dp
+
+    /** The ring that shows how much of the cloud plan is used. */
+    val ring: Dp = 3.dp
 
     /** How far a floating control is lifted off the paper, which sets the shadow beneath it. */
     val floatingShadow: Dp = 3.dp

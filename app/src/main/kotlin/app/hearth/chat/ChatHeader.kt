@@ -22,9 +22,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,10 +50,12 @@ import app.hearth.domain.ServerSettings
 import app.hearth.shared.RenameDialog
 import app.hearth.shared.rememberConversationExporter
 import app.hearth.shared.share
+import kotlinx.coroutines.launch
 
 /**
  * The top of the chat: the way to the chat list at one end; at the other, the private chat button until the chat
- * begins, and from then on a new chat and the chat's own menu. Beneath it, for a chat in a project, the project's name,
+ * begins, and from then on a new chat and the chat's own menu, with, before either, a ring that shows how much of the
+ * cloud plan is used while a cloud model is chosen and a key for asking about the plan is saved. Beneath it, for a chat in a project, the project's name,
  * and for a chat a scheduled task filed, a note saying so.
  *
  * The model is chosen from the composer, where the message it will answer is written.
@@ -59,10 +63,25 @@ import app.hearth.shared.share
 @Composable
 internal fun ChatHeader(viewModel: ChatViewModel, settings: ServerSettings, presenter: ChatPresenter) {
     val conversation = viewModel.conversation
+    val scope = rememberCoroutineScope()
     val hasBegun = conversation.messages.isNotEmpty()
     val conversations by presenter.conversations.collectAsStateWithLifecycle()
     val projects by presenter.projects.collectAsStateWithLifecycle()
     val project = chatProject(conversation, conversations, projects)
+    val hasUsageKey by presenter.cloudUsageStore.hasKey.collectAsStateWithLifecycle()
+    val usage by presenter.cloudUsageStore.usage.collectAsStateWithLifecycle()
+    val showsUsage = showsCloudUsage(viewModel.selectedModel, hasUsageKey)
+    // The plan is asked about when the ring appears, and again after each reply. The store sees that it is not asked
+    // too often.
+    LaunchedEffect(showsUsage) { presenter.refreshUsageAction() }
+    LaunchedEffect(viewModel.isStreaming) { if (!viewModel.isStreaming) presenter.refreshUsageAction() }
+    if (viewModel.isUsagePresented) {
+        UsageSheet(
+            presenter.cloudUsageStore,
+            onRefresh = { scope.launch { presenter.refreshUsageAction(byUser = true) } },
+            onDismiss = presenter::dismissUsageAction,
+        )
+    }
     Column {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = HearthTheme.spacing.xs, vertical = HearthTheme.spacing.xs),
@@ -76,11 +95,18 @@ internal fun ChatHeader(viewModel: ChatViewModel, settings: ServerSettings, pres
             Spacer(Modifier.weight(1f))
             // Before a chat has begun there is nothing to pin, share or start afresh, so the private chat button stands
             // here alone. Once it has begun, a new chat and the chat's menu take its place.
+            // The usage ring stands directly before whichever of the two is showing. Where there is neither, it stands
+            // at the end of the bar itself.
+            val canChangePrivate = settings.isMemoryEnabled && settings.ollamaUrl != null
+            if (hasBegun && conversation.isPrivate) PrivateMark()
+            if (showsUsage) {
+                val isLast = !hasBegun && !canChangePrivate
+                UsageRingButton(usage?.mostUsedPercent, Modifier.padding(end = if (isLast) HearthTheme.spacing.xl else HearthTheme.spacing.m), presenter::usageAction)
+            }
             if (hasBegun) {
-                if (conversation.isPrivate) PrivateMark()
                 ChatControls(conversation, isInProject = project != null, presenter)
-            } else {
-                PrivateToggle(conversation.isPrivate, canChange = settings.isMemoryEnabled && settings.ollamaUrl != null, presenter::togglePrivateAction)
+            } else if (canChangePrivate || !showsUsage) {
+                PrivateToggle(conversation.isPrivate, canChange = canChangePrivate, presenter::togglePrivateAction)
             }
         }
         project?.let { ProjectMark(it.name) }

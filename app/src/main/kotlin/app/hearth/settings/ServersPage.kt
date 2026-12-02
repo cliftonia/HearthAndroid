@@ -29,7 +29,7 @@ import app.hearth.shared.errorMessage
 /**
  * The addresses of the chat, search, speech and picture servers, and the test of the chat server's directly beneath
  * them. Each address is kept as it is typed; the chat server is tested once the page is left with its address changed,
- * not at each key.
+ * not at each key. Under them, the key that lets the app ask how much of the cloud plan is used.
  */
 @Composable
 internal fun ServersPage(settings: ServerSettings, presenter: SettingsPresenter) {
@@ -44,6 +44,7 @@ internal fun ServersPage(settings: ServerSettings, presenter: SettingsPresenter)
         }
         ConnectionRow(test, presenter)
     }
+    CloudUsageCard(presenter)
 }
 
 /** A button that tries the chat server's address, and how the last try went, announced as it changes. */

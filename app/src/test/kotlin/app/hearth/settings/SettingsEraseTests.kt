@@ -2,6 +2,11 @@ package app.hearth.settings
 
 import app.hearth.domain.AudioPlaybackProvider
 import app.hearth.domain.ChatModel
+import app.hearth.domain.CloudUsage
+import app.hearth.domain.CloudUsageError
+import app.hearth.domain.CloudUsageFailureKind
+import app.hearth.domain.CloudUsageProvider
+import app.hearth.domain.CloudUsageStore
 import app.hearth.domain.ScheduledTask
 import app.hearth.domain.TaskDataProvider
 import app.hearth.domain.TaskId
@@ -112,6 +117,26 @@ class SettingsEraseTests {
             ),
         )
 
+        /** The key for asking about the cloud plan as the phone keeps it, and how the cloud service answers with it. */
+        var cloudKey: String? = null
+        var failsCloudKey = false
+        var cloudFailure: CloudUsageFailureKind? = null
+        var cloudAskedCount = 0
+        val cloudUsageStore = CloudUsageStore(
+            CloudUsageProvider(
+                fetch = {
+                    cloudAskedCount += 1
+                    cloudFailure?.let { throw CloudUsageError(it) }
+                    CloudUsage(session = CloudUsage.Limit(usedPercent = 4))
+                },
+                readKey = { cloudKey },
+                writeKey = {
+                    if (failsCloudKey) throw IOException("keystore unavailable")
+                    cloudKey = it
+                },
+            ),
+        )
+
         val subject = SettingsPresenter(
             scope,
             SettingsPresenter.Dependencies(
@@ -119,6 +144,7 @@ class SettingsEraseTests {
                 modelStore = modelStore,
                 memoryStore = memoryStore,
                 profileStore = profileStore,
+                cloudUsageStore = cloudUsageStore,
                 speech = SpeechInteractor(
                     SpeechDataProvider(synthesize = { _, _, _ -> ByteArray(0) }, fetchVoices = { emptyList() }),
                     AudioPlaybackProvider(play = {}, stop = {}),

@@ -7,6 +7,9 @@ import app.hearth.domain.ChatDelta
 import app.hearth.domain.ChatInteractor
 import app.hearth.domain.ChatModel
 import app.hearth.domain.ChatRequest
+import app.hearth.domain.CloudUsage
+import app.hearth.domain.CloudUsageProvider
+import app.hearth.domain.CloudUsageStore
 import app.hearth.domain.Conversation
 import app.hearth.domain.ConversationDataProvider
 import app.hearth.domain.ConversationId
@@ -59,7 +62,24 @@ internal class ChatPresenterFixture(
     stored: List<Conversation> = emptyList(),
     memories: List<Memory> = emptyList(),
     val model: ChatModel = ChatModel(ModelId("m")),
+    /** The key for asking about the cloud plan that is saved on the pretend phone, if one is. */
+    var cloudKey: String? = null,
+    /** What the cloud service says of the plan. */
+    val cloudUsage: CloudUsage = CloudUsage(),
 ) {
+    /** How many times the cloud service was asked about the plan. */
+    var cloudAskedCount = 0
+    val cloudUsageStore = CloudUsageStore(
+        CloudUsageProvider(
+            fetch = {
+                cloudAskedCount += 1
+                cloudUsage
+            },
+            readKey = { cloudKey },
+            writeKey = { cloudKey = it },
+        ),
+        now = { 0 },
+    )
 
     /** What the model answers with. Empty makes the turn fail, as when the server goes away. */
     var reply: List<ChatDelta> = listOf(ChatDelta.Text("Paris is the capital of France."))
@@ -174,6 +194,7 @@ internal class ChatPresenterFixture(
             conversationStore = conversationStore,
             memoryStore = memoryStore,
             projectStore = projectStore,
+            cloudUsageStore = cloudUsageStore,
             isLocked = { false },
             isOnScreen = { isOnScreen },
             haptic = { played += it },
@@ -184,6 +205,7 @@ internal class ChatPresenterFixture(
 
     /** Reads the saved chats, projects and memories, then asks for the models, as the coordinator does at launch. */
     suspend fun load() {
+        cloudUsageStore.load()
         SavedDataLoader(conversationStore, projectStore, memoryStore, TaskStore(TaskDataProvider(loadAll = { emptyList() }, save = {}, delete = {}))).load()
         subject.refreshModelsAction()
     }

@@ -37,6 +37,9 @@ fun SettingsPresenter.notificationsAction() {
 /** Opens the servers page, noting the chat server's address so that leaving can tell whether it changed. */
 fun SettingsPresenter.serversAction() {
     serversOpenedWith = settings.value.ollamaAddress
+    // The key for the cloud plan is never read into the page, and one half typed earlier is not kept.
+    cloudKeyDraftState.value = ""
+    cloudKeySaveFailedState.value = false
     pageState.value = SettingsPageKind.SERVERS
 }
 

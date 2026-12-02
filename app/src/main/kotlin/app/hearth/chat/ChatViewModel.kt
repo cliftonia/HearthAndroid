@@ -53,6 +53,8 @@ data class ChatViewModel(
     /** The reply being read aloud. */
     val speakingMessageId: MessageId? = null,
     val error: ErrorViewConfiguration? = null,
+    /** Whether the sheet that shows how much of the cloud plan is used is showing. */
+    val isUsagePresented: Boolean = false,
 ) {
     /** Whether there is something to send and somewhere to send it: a chat model, or the picture server, which needs none. */
     val canSend: Boolean

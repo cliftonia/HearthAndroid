@@ -3,6 +3,7 @@ package app.hearth.settings
 import android.util.Log
 import app.hearth.domain.ChatError
 import app.hearth.domain.ChatModel
+import app.hearth.domain.CloudUsageStore
 import app.hearth.domain.EraseInteractor
 import app.hearth.domain.ImageCapabilities
 import app.hearth.domain.ImageInteractor
@@ -73,9 +74,9 @@ enum class VoicePreviewKind { IDLE, PLAYING, FAILED }
  * It has no view model of its own to assemble: the settings and memories are the stores' flows, passed
  * straight through, beside a few small flows for what only this screen knows.
  *
- * Moving between the pages, and the profile, notifications, sync and scheduled tasks pages, have their actions in the
+ * Moving between the pages, and the profile, notifications, sync, cloud usage and scheduled tasks pages, have their actions in the
  * files beside this one (`SettingsPresenterPages.kt`, `SettingsPresenterProfile.kt`, `SettingsPresenterNotifications.kt`,
- * `SettingsPresenterSync.kt`, `SettingsPresenterTasks.kt`), which is why some of its state is `internal` and not `private`.
+ * `SettingsPresenterSync.kt`, `SettingsPresenterCloudUsage.kt`, `SettingsPresenterTasks.kt`), which is why some of its state is `internal` and not `private`.
  */
 class SettingsPresenter(internal val scope: CoroutineScope, internal val dependencies: Dependencies) {
     /** What the settings are run with. */
@@ -84,6 +85,8 @@ class SettingsPresenter(internal val scope: CoroutineScope, internal val depende
         val modelStore: ModelStore,
         val memoryStore: MemoryStore,
         val profileStore: ProfileStore,
+        /** How much of the cloud plan is used, and the key that lets it be asked about. */
+        val cloudUsageStore: CloudUsageStore,
         val speech: SpeechInteractor,
         val image: ImageInteractor,
         val eraser: EraseInteractor,
@@ -111,6 +114,8 @@ class SettingsPresenter(internal val scope: CoroutineScope, internal val depende
     internal val syncAddressState = MutableStateFlow("")
     internal val syncTokenDraftState = MutableStateFlow("")
     internal val syncCheckState = MutableStateFlow<SyncCheck?>(null)
+    internal val cloudKeyDraftState = MutableStateFlow("")
+    internal val cloudKeySaveFailedState = MutableStateFlow(false)
     internal val taskDraftState = MutableStateFlow<TaskDraft?>(null)
     internal val taskErrorState = MutableStateFlow<ErrorViewConfiguration?>(null)
 

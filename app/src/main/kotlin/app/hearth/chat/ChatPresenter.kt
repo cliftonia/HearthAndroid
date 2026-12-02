@@ -7,6 +7,7 @@ import app.hearth.domain.CanvasReference
 import app.hearth.domain.ChatError
 import app.hearth.domain.ChatInteractor
 import app.hearth.domain.ChatModel
+import app.hearth.domain.CloudUsageStore
 import app.hearth.domain.Conversation
 import app.hearth.domain.ConversationId
 import app.hearth.domain.ConversationStore
@@ -61,7 +62,7 @@ interface ChatPresenterDelegate {
 /**
  * Runs the conversation on screen: sends messages, streams replies into the view model and saves what arrives.
  *
- * The actions for attachments, editing, dictation, pictures, research, reading aloud, notifications, the canvas and the chat's menu, and the
+ * The actions for attachments, editing, dictation, pictures, research, reading aloud, notifications, the canvas, the cloud plan's usage and the chat's menu, and the
  * making of a reply itself, are extensions in the files beside this one, which is why some of its state is `internal` and not `private`.
  */
 class ChatPresenter(
@@ -87,6 +88,8 @@ class ChatPresenter(
         val conversationStore: ConversationStore,
         val memoryStore: MemoryStore,
         val projectStore: ProjectStore,
+        /** How much of the cloud plan is used, for the ring in the bar. */
+        val cloudUsageStore: CloudUsageStore,
         /** Whether the app is locked, in which case nothing is read aloud. */
         val isLocked: () -> Boolean,
         /** Whether the app is in front of the user at this moment. */

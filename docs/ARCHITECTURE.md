@@ -43,12 +43,12 @@ app/src/main/kotlin/app/hearth/
 ├── designsystem/            Colours, type, spacing, shapes, sizes, shared components and haptics
 ├── shared/                  The little that more than one feature needs and is not styling: undoing a delete, the discard question, errors, sharing
 ├── widget/                  The home screen widgets
-└── integrations/            Wrappers round the platform: speech recogniser, media player, camera, files, saved pictures, profile photo, notifications, the hub token's keystore seal, what the phone can unlock with, whether it can vibrate
+└── integrations/            Wrappers round the platform: speech recogniser, media player, camera, files, saved pictures, profile photo, notifications, the keystore seal of the hub token and of the cloud usage key, what the phone can unlock with, whether it can vibrate
 
 domain/src/main/kotlin/app/hearth/domain/
 ├── Conversation.kt, Message.kt, Project.kt, ScheduledTask.kt, UserProfile.kt, ReplyVersion.kt, ImageModel.kt, VoiceCamera.kt, …   Models, one concept a file
 ├── ChatInteractor.kt, ResearchInteractor.kt, SpeechInteractor.kt, ImageInteractor.kt, ProjectInteractor.kt, EraseInteractor.kt, SyncInteractor.kt   Business logic
-├── ConversationStore.kt, ProjectStore.kt, MemoryStore.kt, TaskStore.kt, ProfileStore.kt, ModelStore.kt, SettingsStore.kt, SyncStore.kt   Shared state
+├── ConversationStore.kt, ProjectStore.kt, MemoryStore.kt, TaskStore.kt, ProfileStore.kt, ModelStore.kt, SettingsStore.kt, SyncStore.kt, CloudUsageStore.kt   Shared state
 ├── SavedDataLoader.kt                                                             Reads the chats, projects, memories and tasks at launch
 ├── Sync.kt, SyncJournal.kt, SyncMapping.kt, SyncPlanner.kt, SyncDataProvider.kt    Sync: its models, the journal, the wire mapping, the decisions
 ├── ChatDataProvider.kt, ProjectDataProvider.kt, ProfilePhotoProvider.kt, NotificationProvider.kt, CameraProvider.kt, …   The seams to the outside
@@ -144,7 +144,7 @@ extension functions in the files beside it (`ChatPresenterReplies.kt`, `ChatPres
 **Interactors** (`ChatInteractor`, `ResearchInteractor`, `SpeechInteractor`, `ImageInteractor`, `ProjectInteractor`, `EraseInteractor`, `SyncInteractor`) are concrete classes that carry out a piece of business
 logic from the providers, or the stores, they are given. They hold no screen state.
 
-**Stores** (`ConversationStore`, `ProjectStore`, `MemoryStore`, `TaskStore`, `ProfileStore`, `ModelStore`, `SettingsStore`, `SyncStore`) hold what more than one screen
+**Stores** (`ConversationStore`, `ProjectStore`, `MemoryStore`, `TaskStore`, `ProfileStore`, `ModelStore`, `SettingsStore`, `SyncStore`, `CloudUsageStore`) hold what more than one screen
 needs, as `StateFlow`s with methods to change them. They are changed from the main thread only, and never read or
 write the disk or the keystore on it: their providers do that work on `Dispatchers.IO`, as `FileStoreService` does.
 
@@ -638,7 +638,8 @@ the words end. No video is recorded or sent. It mirrors the iPhone app, account 
   tidy example chats, a project, memories, scheduled tasks, a canvas piece and a research report, a stand-in model
   list (`gemma4` and two `:cloud` models), placeholder addresses such as `https://my-server:11434` and a person
   called Sam (`Showcase.kt`). It leaves a `showcase` file among the app's files; while that is there the model list
-  is the stand-in one, a sync touches no hub, and the window may be captured with the lock on. Clearing the app's
+  is the stand-in one, a sync touches no hub, a key for the cloud plan counts as saved with a sample of its usage
+  (the cloud service is not asked), and the window may be captured with the lock on. Clearing the app's
   storage (`adb shell pm clear`) or uninstalling it ends it; the in-app Erase does not.
   The release twin hands everything back unchanged and ignores the extra.
 

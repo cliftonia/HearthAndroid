@@ -120,6 +120,7 @@ class AppCoordinator(
     /** Read by the activity, which hands the sites' icons down to the replies' sources. */
     val siteIcons = dependencies.siteIcons
     private val syncStore = dependencies.syncStore
+    private val cloudUsageStore = dependencies.cloudUsageStore
     private val savedData = dependencies.savedData
     val modelStore = dependencies.modelStore
     val attachments = dependencies.attachments
@@ -155,6 +156,7 @@ class AppCoordinator(
             conversationStore = dependencies.conversationStore,
             memoryStore = dependencies.memoryStore,
             projectStore = dependencies.projectStore,
+            cloudUsageStore = dependencies.cloudUsageStore,
             isLocked = { lock.isLocked.value },
             isOnScreen = { isOnScreen },
             undo = undo,
@@ -198,6 +200,7 @@ class AppCoordinator(
             modelStore = dependencies.modelStore,
             memoryStore = dependencies.memoryStore,
             profileStore = dependencies.profileStore,
+            cloudUsageStore = dependencies.cloudUsageStore,
             speech = dependencies.speech,
             image = dependencies.image,
             eraser = dependencies.eraser,
@@ -256,6 +259,7 @@ class AppCoordinator(
     private suspend fun load() {
         settingsStore.load()
         syncStore.load()
+        cloudUsageStore.load()
         sync.followSwitch()
         sideListState.value = !withContext(Dispatchers.IO) { sideList.isHidden() }
         drawer.restoreFoldsAction(withContext(Dispatchers.IO) { loadDrawerFolds() })

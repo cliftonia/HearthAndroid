@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Intent
 import android.util.Log
 import app.hearth.domain.ChatModel
+import app.hearth.domain.CloudUsage
+import app.hearth.domain.CloudUsageProvider
 import app.hearth.domain.Conversation
 import app.hearth.domain.MemoryRequest
 import app.hearth.domain.Message
@@ -19,6 +21,7 @@ import app.hearth.domain.TaskTime
 import java.io.File
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 
@@ -29,7 +32,7 @@ import kotlinx.coroutines.launch
 // fills the app with a few tidy example chats, a project, memories, scheduled tasks, a canvas piece and a research
 // report, a stand-in list of models, placeholder server addresses and a person called Sam. From then on, until the
 // app's storage is cleared (`adb shell pm clear`) or it is uninstalled (the in-app Erase leaves it), the model
-// list is the stand-in one, a sync touches no hub, and the
+// list is the stand-in one, a sync touches no hub, a key for the cloud plan counts as saved and its usage is a sample, and the
 // window may be captured while the lock is on. Nothing reaches a real server on the sample data's behalf.
 
 /** The intent extra that asks for the sample data. */
@@ -58,6 +61,31 @@ internal fun showcaseModels(application: Application, real: suspend (String) -> 
 /** With the sample data a sync succeeds at once and sends nothing: its hub is a placeholder. */
 internal fun showcaseSync(application: Application, real: suspend () -> Int): suspend () -> Int =
     { if (isOn(application)) 0 else real() }
+
+/**
+ * With the sample data a key for asking about the cloud plan counts as saved, though none is, and the plan's usage is
+ * a sample: the cloud service is not asked, and the phone's keystore is not touched.
+ */
+internal fun showcaseCloudUsage(application: Application, real: CloudUsageProvider): CloudUsageProvider {
+    val standInKey = AtomicReference<String?>("sample-key")
+    return CloudUsageProvider(
+        fetch = { key ->
+            if (isOn(application)) {
+                val now = System.currentTimeMillis()
+                CloudUsage(
+                    session = CloudUsage.Limit(usedPercent = 4, resetsAt = now + 3 * HOUR),
+                    weekly = CloudUsage.Limit(usedPercent = 70, resetsAt = now + 3 * DAY),
+                    purchasedUsd = 0.0,
+                    week = CloudUsage.Week(requestCount = 412, tokenCount = 1_860_000),
+                )
+            } else {
+                real.fetch(key)
+            }
+        },
+        readKey = { if (isOn(application)) standInKey.get() else real.readKey() },
+        writeKey = { key -> if (isOn(application)) standInKey.set(key) else real.writeKey(key) },
+    )
+}
 
 internal fun showcaseAllowsCapture(application: Application): Boolean = isOn(application)
 
@@ -95,6 +123,8 @@ internal fun startShowcase(application: HearthApplication) {
         tasks.forEach { dependencies.taskStore.save(it) }
         sampleChats(now, garden, tasks.first()).forEach { dependencies.conversationStore.save(it) }
         dependencies.syncStore.update(SyncSettings(hubAddress = "https://my-server:8765", isEnabled = true))
+        // The stand-in key counts as saved from now on, so the store looks again.
+        dependencies.cloudUsageStore.load()
         application.coordinator.startNewChat()
     }
 }

@@ -85,6 +85,9 @@ class HearthTypography {
     /** Headings inside lists and menus, and the language of a code block. */
     val caption = Plain.copy(fontSize = 12.sp)
 
+    /** The number inside the ring that shows how much of the cloud plan is used. */
+    val ring = Plain.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold)
+
     /** As [caption], for the note beneath a group of settings. */
     val captionSnug = Plain.copy(fontSize = 12.sp, lineHeight = 17.sp)
 

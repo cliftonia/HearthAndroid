@@ -6,6 +6,8 @@ import app.hearth.domain.AudioPlaybackProvider
 import app.hearth.domain.CameraProvider
 import app.hearth.domain.ChatDataProvider
 import app.hearth.domain.ChatInteractor
+import app.hearth.domain.CloudUsageProvider
+import app.hearth.domain.CloudUsageStore
 import app.hearth.domain.ConversationDataProvider
 import app.hearth.domain.ConversationStore
 import app.hearth.domain.DictationProvider
@@ -45,6 +47,7 @@ import app.hearth.integrations.AttachmentLoader
 import app.hearth.integrations.HubTokenVault
 import app.hearth.sync.SyncHooks
 import app.hearth.integrations.CameraLeave
+import app.hearth.integrations.CloudKeyVault
 import app.hearth.integrations.DeviceCamera
 import app.hearth.integrations.PictureLibrary
 import app.hearth.integrations.ProfilePhotoLoader
@@ -54,6 +57,7 @@ import app.hearth.integrations.live
 import app.hearth.shared.SHARE_EXPORTS_FOLDER
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -97,6 +101,8 @@ class AppDependencies(
     val siteIcons: SiteIconProvider,
     /** Sync's settings, status and journal. */
     val syncStore: SyncStore,
+    /** How much of the cloud plan is used, as the service that hosts cloud models tells it. */
+    val cloudUsageStore: CloudUsageStore,
     /** One sync with the hub; when it runs is the coordinator's scheduler's to decide. */
     val sync: SyncInteractor,
     /** Runs [sync], returning how many items were too large to send. Only a debug build's sample data puts anything else here. */
@@ -155,6 +161,10 @@ class AppDependencies(
                 didReceiveTaskChats = { syncHooks.didReceiveTaskChats(it) },
                 log = { Log.i(SYNC_TAG, it) },
             )
+            val cloudUsageStore = CloudUsageStore(
+                showcaseCloudUsage(application, cloudUsageProvider(application)),
+                log = { Log.w(CLOUD_TAG, it) },
+            )
             // Each store tells sync of the changes made on this device: a deletion is noted at once, and a sync
             // follows a few seconds after any change.
             val record: suspend (SyncLocalChange) -> Unit = { change ->
@@ -184,7 +194,11 @@ class AppDependencies(
                     EraseInteractor.Stores(conversationStore, projectStore, memoryStore, profileStore, settingsStore, taskStore),
                     removeNotifications = notifications.removeAll,
                     // Sync is stopped, turned off and forgotten first, so that nothing erased here is deleted anywhere else.
-                    stopSync = { syncHooks.stopAndReset() },
+                    // The key for asking about the cloud plan is forgotten with it.
+                    stopSync = {
+                        syncHooks.stopAndReset()
+                        forgetCloudKey(cloudUsageStore)
+                    },
                     removeLeftovers = {
                         withContext(Dispatchers.IO) {
                             if (!leftovers.all { it.deleteRecursively() }) throw IOException("A leftover file could not be removed")
@@ -208,6 +222,7 @@ class AppDependencies(
                 // A site is asked for its icon only where the pages of a search may be read.
                 siteIcons = SiteIconProvider.live(siteIconFolder).onlyWhen { settingsStore.settings.value.isPageReadingEnabled },
                 syncStore = syncStore,
+                cloudUsageStore = cloudUsageStore,
                 sync = sync,
                 runSync = showcaseSync(application) { sync.sync() },
                 syncHooks = syncHooks,
@@ -216,6 +231,24 @@ class AppDependencies(
         }
 
         private const val SYNC_TAG = "Sync"
+        private const val CLOUD_TAG = "CloudUsage"
+
+        /** The cloud service itself, and the key for asking it sealed by the phone's keystore. */
+        private fun cloudUsageProvider(application: Application): CloudUsageProvider {
+            val vault = CloudKeyVault(application)
+            return CloudUsageProvider.live(readKey = vault::read, writeKey = vault::write)
+        }
+
+        /** Forgets the key for asking about the cloud plan, as erasing does. A failure is logged, never the key. */
+        private suspend fun forgetCloudKey(store: CloudUsageStore) {
+            try {
+                store.removeKey()
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                Log.e(CLOUD_TAG, "Forgetting the cloud usage key failed: ${failure.javaClass.simpleName}")
+            }
+        }
 
         /** The sync settings and journal in the app's files, and the token sealed by the phone's keystore. */
         private fun syncStoreProvider(application: Application, files: File): SyncStoreProvider {

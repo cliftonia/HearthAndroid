@@ -536,4 +536,46 @@
     <string name="task_time_use_keyboard">Type the time</string>
     <string name="task_time_use_clock">Choose the time on a clock</string>
     <string name="chat_scheduled_task">Scheduled task</string>
+    <string name="usage_title">Usage</string>
+    <string name="usage_refresh">Refresh</string>
+    <string name="usage_ring_label">Cloud usage</string>
+    <plurals name="usage_ring_value">
+        <item quantity="one">%1$d percent used</item>
+        <item quantity="other">%1$d percent used</item>
+    </plurals>
+    <string name="usage_ring_unknown">–</string>
+    <string name="usage_session">Current session</string>
+    <string name="usage_weekly">Weekly limits</string>
+    <string name="usage_all_models">All models</string>
+    <string name="usage_allowance">Plan allowance</string>
+    <string name="usage_included">Included with your plan</string>
+    <string name="usage_credits">Credits</string>
+    <string name="usage_balance">Current balance</string>
+    <string name="usage_week">Last 7 days</string>
+    <string name="usage_requests">Requests</string>
+    <string name="usage_tokens">Tokens</string>
+    <string name="usage_cost">Cost</string>
+    <string name="usage_checking">Checking…</string>
+    <string name="usage_not_checked">Not checked yet.</string>
+    <string name="usage_no_limits">Ollama reported no limits for this plan.</string>
+    <string name="usage_note">From your Ollama account, for cloud models only. Hearth asks at most once a minute.</string>
+    <string name="usage_failed_no_key">Add your Ollama key in Settings, under Servers.</string>
+    <string name="usage_failed_key_refused">Ollama did not accept the key. Check it in Settings, under Servers.</string>
+    <string name="usage_failed_too_often">Ollama was asked too often. Try again in a minute.</string>
+    <string name="usage_failed_unavailable">Usage could not be loaded. Try again later.</string>
+    <!-- The share is given already written as a percentage, as the user's region writes one, so no percent sign stands here. -->
+    <string name="usage_percent_used">%1$s used</string>
+    <string name="usage_resets_at">Resets at %1$s</string>
+    <string name="usage_resets_on">Resets %1$s</string>
+    <string name="usage_updated">Updated at %1$s</string>
+    <string name="usage_allowance_left">%1$s of %2$s left</string>
+    <string name="cloud_key_header">Cloud Usage</string>
+    <string name="cloud_key_title">Ollama API key</string>
+    <string name="cloud_key_placeholder">Paste your key here</string>
+    <string name="cloud_key_show">Show key</string>
+    <string name="cloud_key_hide">Hide key</string>
+    <string name="cloud_key_footer">Optional. With a key, Hearth shows how much of your Ollama cloud plan is used while a cloud model is chosen. The key is sealed with a key kept by this phone, sent only to ollama.com, and never synced.</string>
+    <string name="cloud_key_create">Create a key on ollama.com</string>
+    <string name="cloud_key_works">Key saved. Ollama accepted it.</string>
+    <string name="cloud_key_failed">The key could not be saved.</string>
 </resources>
