@@ -151,6 +151,21 @@ class StoreTests {
     private fun remembered(text: String, syncId: String) = Memory(MemoryId("m1"), text, isFromUser = false, createdAt = 0, updatedAt = 0, syncId = syncId)
 
     @Test
+    fun `of the same fact, the one the user wrote is kept whichever sorts first`() = runTest {
+        // Held and written by the user, though it sorts last: the model's copy from elsewhere is passed over.
+        val (holdingUsers, _) = storeHolding(remembered("Lives in Brisbane.", SECOND_ID).copy(isFromUser = true))
+        holdingUsers.applyRemote(remembered("Lives in Brisbane.", FIRST_ID))
+        assertEquals(listOf(true), holdingUsers.memories.value.map { it.isFromUser })
+        assertEquals(listOf(SECOND_ID), holdingUsers.memories.value.map { it.syncId })
+
+        // Held and written by the model, though it sorts first: the user's copy from elsewhere takes its place.
+        val (holdingModels, deleted) = storeHolding(remembered("Lives in Brisbane.", FIRST_ID))
+        holdingModels.applyRemote(remembered("Lives in Brisbane.", SECOND_ID).copy(isFromUser = true))
+        assertEquals(listOf(true), holdingModels.memories.value.map { it.isFromUser })
+        assertEquals(1, deleted.size)
+    }
+
+    @Test
     fun `the same fact from another device is passed over when the one held sorts first`() = runTest {
         val held = remembered("Lives in Brisbané.", FIRST_ID)
         val (store, deleted) = storeHolding(held)

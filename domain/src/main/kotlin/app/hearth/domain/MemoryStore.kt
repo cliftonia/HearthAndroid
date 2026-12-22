@@ -72,14 +72,15 @@ class MemoryStore(private val provider: MemoryDataProvider, private val now: () 
      * Keeps a memory from another device, written as it came, stamp included. A memory already held keeps its handle;
      * a new one is given the next free handle on this device.
      *
-     * Two devices used apart may each have remembered the same fact. Then only one is kept, the one whose identifier
-     * sorts first, which every device works out alike: the other is passed over if it is the one arriving, and
+     * Two devices used apart may each have remembered the same fact. Then only one is kept, which every device works
+     * out alike: the one the user wrote, if only one of them is, so that what the user wrote stays theirs to change;
+     * otherwise the one whose identifier sorts first. The other is passed over if it is the one arriving, and
      * forgotten as a deletion sync hears of if it is the one held.
      */
     internal suspend fun applyRemote(memory: Memory) {
         val existing = state.value.firstOrNull { it.syncId == memory.syncId }
         val twin = if (existing == null) state.value.firstOrNull { ledger.isSameFact(it.text, memory.text) } else null
-        if (twin != null && twin.syncId < memory.syncId) return
+        if (twin != null && keeps(twin, memory)) return
         val others = state.value.filter { it.syncId != twin?.syncId }
         val kept = memory.copy(id = existing?.id ?: twin?.id ?: ledger.nextId(others))
         keep(if (existing == null) others + kept else others.map { if (it.syncId == memory.syncId) kept else it })
@@ -87,6 +88,10 @@ class MemoryStore(private val provider: MemoryDataProvider, private val now: () 
             onLocalChange?.invoke(SyncLocalChange.Deleted(SyncItemKey.memory(twin.syncId), SyncClock.stamp(now(), twin.updatedAt)))
         }
     }
+
+    /** Whether the memory held is the one kept when another arrives saying the same thing. */
+    private fun keeps(held: Memory, arriving: Memory): Boolean =
+        if (held.isFromUser != arriving.isFromUser) held.isFromUser else held.syncId < arriving.syncId
 
     /** Forgets a memory another device deleted. One not held is no change. */
     internal suspend fun deleteRemote(syncId: String) {

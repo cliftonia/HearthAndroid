@@ -48,7 +48,7 @@ internal suspend fun ChatPresenter.submit(message: Message, style: ReplyStyle = 
     when {
         !isFirstMessage -> Unit
         // A spoken reply is only finished being said once this returns, so the name is not waited for.
-        style == ReplyStyle.VOICE -> scope.launch { nameConversation(conversation.id, text, model) }
+        style == ReplyStyle.VOICE -> namingJob = scope.launch { nameConversation(conversation.id, text, model) }
         else -> nameConversation(conversation.id, text, model)
     }
     if (style == ReplyStyle.CHAT) suggestFollowUps(model)

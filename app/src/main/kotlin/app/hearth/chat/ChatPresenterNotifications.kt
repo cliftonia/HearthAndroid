@@ -86,6 +86,8 @@ suspend fun ChatPresenter.openNotifiedConversationAction(id: ConversationId) {
 /** Stops everything the chat is doing, ahead of everything on the device being erased, and returns once it has stopped. */
 suspend fun ChatPresenter.quietAction() {
     stopAndWait()
+    // A name still being asked for is given up, and one being written is waited out, so nothing is saved afterwards.
+    namingJob?.cancelAndJoin()
     // What was being dictated is about to be erased with everything else, so its last words are not waited for.
     dictationJob?.cancelAndJoin()
 }

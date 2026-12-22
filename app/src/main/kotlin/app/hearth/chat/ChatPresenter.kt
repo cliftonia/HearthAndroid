@@ -115,6 +115,9 @@ class ChatPresenter(
     /** The message being sent and answered, with the naming and suggestions that follow the answer. */
     private var turnJob: Job? = null
 
+    /** The naming of a chat begun by voice, which runs on after its turn and is settled before the chat is deleted. */
+    internal var namingJob: Job? = null
+
     /** The failure of the last asking for the models, if it failed: while the banner shows it, retry asks for them again. */
     private var modelRefreshError: ErrorViewConfiguration? = null
 

@@ -10,6 +10,7 @@ import app.hearth.shared.ErrorKind
 import app.hearth.shared.ErrorViewConfiguration
 import app.hearth.shared.UndoTarget
 import java.io.IOException
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -86,6 +87,7 @@ fun ChatPresenter.deleteChatAction() {
     scope.launch {
         // The reply is written down as it stops, so it must have stopped before the chat is hidden or deleted.
         stopAndWait()
+        namingJob?.cancelAndJoin()
         if (dependencies.conversationStore.conversation(id) != null) {
             dependencies.undo.hold(
                 UndoTarget.Chat(id),
