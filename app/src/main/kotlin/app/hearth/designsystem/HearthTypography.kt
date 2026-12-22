@@ -49,7 +49,7 @@ class HearthTypography {
     /** The title of a sheet. */
     val title = Plain.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
 
-    /** The name of a chat or a project in the chat list, and of a row in the sheet the composer's plus button opens. */
+    /** The name of a chat or a project in the chat list, and of a source in the sources sheet. */
     val listRow = Plain.copy(fontSize = 16.sp)
 
     /** Row labels and short explanations. */
@@ -78,6 +78,9 @@ class HearthTypography {
 
     /** As [footnote], for the name on a chip that is a button. */
     val footnoteStrong = Plain.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+
+    /** As [footnote], for the model's name on the composer's chip. */
+    val chipName = Plain.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
 
     /** As [footnote], for notices that may run to several lines. */
     val footnoteSnug = Plain.copy(fontSize = 13.sp, lineHeight = 18.sp)

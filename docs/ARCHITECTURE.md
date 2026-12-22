@@ -31,7 +31,7 @@ app/src/main/kotlin/app/hearth/
 ├── AppCoordinator.kt        Owns the presenters; decides which screen shows
 ├── AppDependencies.kt       Builds the stores, interactors and providers, once
 ├── RootView.kt              Drawer or two columns, back button, which screen is drawn
-├── chat/                    The conversation: presenter, view model, screen, composer, the plus button's sheet, hold to talk, greeting, messages, code blocks, pictures, research, the canvas's cards
+├── chat/                    The conversation: presenter, view model, screen, composer, the plus button's menu, hold to talk, greeting, messages, code blocks, pictures, research, the canvas's cards
 ├── canvas/                  The canvas: presenter, view model, screen, the code view, the web view and its guard, the wide layout
 ├── drawer/                  The chat list: presenter, projects, sections, folds, rows, floating buttons
 ├── project/                 The editor that makes, edits and deletes a project: presenter, view model, full-screen dialog
@@ -224,7 +224,7 @@ Research answers one question with a report written from pages the app searched 
 any other: it runs with the chat's selected model, streams into a reply, and is saved in the conversation. It
 mirrors the iPhone app step for step, with the same bounds, prompts and wording.
 
-- **Switched on, or chosen as the effort.** Research is a switch in the + sheet, the first of its switches, and
+- **Switched on, or chosen as the effort.** Research is a switch in the + menu, the first of its switches, and
   again the last entry of the model sheet's Effort menu: "Deep research", with a line on what it does, under the
   thinking levels. Both are shown only where there is a search address, and both are the one flag
   (`isResearchMode`), so a change made in either place shows in the other. `EffortChoiceKind` is what the next
@@ -239,11 +239,11 @@ mirrors the iPhone app step for step, with the same bounds, prompts and wording.
   research can be had; for a model that cannot think it lists the one ordinary choice, "Standard", and deep
   research. It shows the chosen entry's name, in `pine` while that is research. The sheet has no Effort field
   while it lists picture models.
-- **Picture mode is a row, not a switch.** "Make a picture" is the first row of the + sheet's second card, above
+- **Picture mode is a row, not a switch.** "Make a picture" is the first row of the + menu's second group, above
   "Schedule a task" and "New project", shown where there is a picture server. Like the other rows it closes the
-  sheet and then acts (`togglePictureModeAction`); while picture mode is on the row has a tick at its end and is
+  menu and then acts (`togglePictureModeAction`); while picture mode is on the row has a tick at its end and is
   heard as selected, and choosing it again turns picture mode off. In the composer the picture chip is followed
-  by a button that adds a photo to change (`PicturePhotoButton`); it and the sheet's Photos button open the
+  by a button that adds a photo to change (`PicturePhotoButton`); it and the menu's Photo library row open the
   system's photo picker through the one `rememberPhotoLibrary`.
 - **The run** is `ResearchInteractor.run`, a `Flow` of events, built on the same `ChatDataProvider` and
   `SearchDataProvider` as a reply, so requests go to the same model through the same service and pages are read
@@ -278,7 +278,7 @@ mirrors the iPhone app step for step, with the same bounds, prompts and wording.
   and every reply with sources has a button beside its actions; the line and the button open them all in one sheet. Each source's mark is its site's icon, which `SiteIconProvider` fetches from the site once
   (`PageService.fetchIcon`, under the same public-address rules as a page) and keeps among the caches; it is asked
   for only while page reading is on, and until it comes the mark is the site's first letter. The composer's chip names the effort in the brand
-  colour and its field asks for a question to research. The logs hold counts only: never the question, a page's
+  colour, where any other effort is in `mute`, and its field asks for a question to research. The logs hold counts only: never the question, a page's
   text or an address. Reducing a page to text is done off the main thread.
 
 ## The canvas
@@ -438,15 +438,26 @@ so its first and last lines stop clear only once scrolled to either end, and the
 centred in the room between them. The foot's padding changes as the composer grows a line, takes an attachment or
 gains the error above it; the keyboard shortens the chat's room instead (`RootView` holds the chat above it and the
 navigation bar). Either leaves a list that was at its end with further to scroll, and a list that is following
-(`ListFollowing`) goes to its end again, so the latest reply rises with them. The composer and the error stop
+(`ListFollowing`) goes to its end again, so the latest reply rises with them. A conversation shorter than the screen
+begins at the top, beneath the header, and grows downwards; only one longer than the screen opens at its latest
+message. The composer and the error stop
 touches on themselves; the fade beside and above them does not, so the conversation scrolls from there too.
 
+**The composer.** At rest it is one row and its field says what can be done with it: "Type or hold to talk", or
+"Reply or hold to talk" once the chat has begun. Opened out to be written in, it asks "How can I help you today?" in a
+chat with no messages and says "Reply" in one that has begun; research and picture mode keep words of their own in
+both states. `composerPlaceholder` in `ComposerPlaceholder.kt` makes the choice from plain values. The plus button
+opens a small menu anchored to it (`AttachmentMenu.kt`), which opens upwards over the composer: Camera (on a phone
+with one), Photo library and Add files; then Make a picture (where there is a picture server), Schedule a task and New
+project; then Research (where there is a search address) and Read replies aloud (where replies can be spoken), each
+with a tick at its end while it is on. `attachmentMenuGroups` decides what is offered; every row closes the menu and
+then acts. The model's chip (`ModelChip.kt`) is quiet: filled with `bubble`, the model's name in `ink` and the effort
+in `mute`.
+
 **Android's own patterns, in Hearth's colours.** Where the iPhone app has its own idiom the Android app uses
-Material's: ⋮ for a menu; bottom sheets with a handle, a title at the leading edge and no close button (with two
-exceptions: the sheet that shows code full size has a close button, since a drag down on the code scrolls the code,
-and the sheet of the composer's plus button has a round close button, its title in the middle and Photos at the end,
-since it mirrors the iPhone app's sheet and holds switches (research and reading replies aloud), which are thrown
-without closing it, so it is not put away by choosing); full-screen
+Material's: ⋮ for a menu; bottom sheets with a handle, a title at the leading edge and no close button (with one
+exception: the sheet that shows code full size has a close button, since a drag down on the code scrolls the code);
+full-screen
 editors with the close button at the start of a top app bar and Save at its end (the project editor, and the task
 editor, whose Save the settings screen's bar carries); labels inside the fields with help as supporting text; exposed
 dropdowns for one choice of a list; settings rows with how things stand beneath the title and no arrow; a top app bar
@@ -625,7 +636,7 @@ the words end. No video is recorded or sent. It mirrors the iPhone app, account 
   entry in `Message.images`: shown on the user's message, saved with the chat, sent to the model, and closing
   memory, in a private chat as in any other. A frame that cannot be taken or read, or that is ready only after
   the camera was turned off, means the turn goes without one.
-- **Camera, in the + sheet, needs the same leave.** Once an app declares that it uses the camera, Android lets it borrow the
+- **Camera, in the + menu, needs the same leave.** Once an app declares that it uses the camera, Android lets it borrow the
   phone's camera app only if it has leave to use the camera itself. The composer's Camera row therefore asks for
   that leave the first time, and says where it is given if it is refused.
 - **Trying it on an emulator.** An emulator's recogniser hears nothing. A debug build looks for a file named

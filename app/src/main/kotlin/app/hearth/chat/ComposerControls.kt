@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -87,7 +88,7 @@ private fun rememberPhotoAdding(presenter: ChatPresenter, attachments: Attachmen
 
 /**
  * Gives the way to open the system's photo picker, which adds the photos picked to the message being written. The
- * plus button's sheet and the button beside the picture chip both add photos through it.
+ * plus button's menu and the button beside the picture chip both add photos through it.
  */
 @Composable
 internal fun rememberPhotoLibrary(presenter: ChatPresenter, attachments: AttachmentLoader): () -> Unit {
@@ -110,10 +111,10 @@ internal fun PicturePhotoButton(presenter: ChatPresenter, attachments: Attachmen
 }
 
 /**
- * The plus button and the sheet it opens: the ways to add a photo or a file to the message being written, where there
+ * The plus button and the menu it opens: the ways to add a photo or a file to the message being written, where there
  * is a picture server the way to make the next message ask for a picture, the way to make what is written a scheduled
- * task, a new project, and, thrown without closing the sheet, where there is a search address the switch that has the
- * next messages researched and where replies can be spoken the switch that has each one read aloud.
+ * task, a new project, and, where there is a search address the switch that has the next messages researched and
+ * where replies can be spoken the switch that has each one read aloud.
  * [isResearching] is `null` where there is no search address, and [isReadingAloud] where there is no speech server.
  */
 @Composable
@@ -175,40 +176,21 @@ internal fun AttachMenu(
         }
     }
 
-    HearthIconButton(Icons.Outlined.Add, stringResource(R.string.composer_attach), tint = HearthTheme.colors.ink) { isOpen = true }
-    if (isOpen) {
-        val configuration = AttachmentSheetConfiguration(
-            // The photo library is a button in the sheet's heading, so the first card holds the camera and files. The
-            // second holds what is made: a picture, which closes the sheet with the composer ready for what it should
-            // show (a photo to change is added from the composer itself); a task, offered whether or not sync is on
-            // (without it, the tasks page says why none can be added); and a new project.
-            groups = listOf(
-                listOfNotNull(AttachmentChoiceKind.CAMERA.takeIf { hasCamera }, AttachmentChoiceKind.FILE),
-                listOfNotNull(
-                    AttachmentChoiceKind.PICTURE_MODE.takeIf { canMakePictures },
-                    AttachmentChoiceKind.SCHEDULE_TASK,
-                    AttachmentChoiceKind.NEW_PROJECT,
-                ),
-            ),
-            // What the next message asks for, and how replies are given.
-            switches = listOfNotNull(
-                AttachmentChoiceKind.RESEARCH.takeIf { isResearching != null },
-                AttachmentChoiceKind.READ_ALOUD.takeIf { isReadingAloud != null },
-            ),
-            // Photos can be chosen only where they can be used: by a model that can look at them, or by the picture server.
-            isEnabled = { it.isAvailable(canSee) },
-            isOn = { it.isOn(isResearching == true, isPictureMode, isReadingAloud == true) },
-        )
-        AttachmentSheet(
-            configuration,
-            onChoose = { choice ->
-                isOpen = false
-                perform(choice)
-            },
-            // A switch is thrown where it stands, and the sheet stays open.
-            onToggle = ::perform,
-            onDismiss = { isOpen = false },
-        )
+    val configuration = AttachmentMenuConfiguration(
+        groups = attachmentMenuGroups(
+            hasCamera = hasCamera,
+            canMakePictures = canMakePictures,
+            canResearch = isResearching != null,
+            canReadAloud = isReadingAloud != null,
+        ),
+        // Photos can be chosen only where they can be used: by a model that can look at them, or by the picture server.
+        isEnabled = { it.isAvailable(canSee) },
+        isOn = { it.isOn(isResearching == true, isPictureMode, isReadingAloud == true) },
+    )
+    // The menu opens from the box that holds the button, over the composer.
+    Box {
+        HearthIconButton(Icons.Outlined.Add, stringResource(R.string.composer_attach), tint = HearthTheme.colors.ink) { isOpen = true }
+        AttachmentMenu(isOpen, configuration, onChoose = ::perform, onDismiss = { isOpen = false })
     }
 }
 
@@ -224,7 +206,7 @@ private fun AttachmentChoiceKind.isAvailable(canSee: Boolean): Boolean = when (t
     -> true
 }
 
-/** Whether the choice is on: a switch that is thrown, or picture mode, whose row shows a tick. */
+/** Whether the choice is on: a switch that is thrown, or picture mode, whose row shows a tick too. */
 private fun AttachmentChoiceKind.isOn(isResearching: Boolean, isPictureMode: Boolean, isReadingAloud: Boolean): Boolean = when (this) {
     AttachmentChoiceKind.RESEARCH -> isResearching
     AttachmentChoiceKind.PICTURE_MODE -> isPictureMode

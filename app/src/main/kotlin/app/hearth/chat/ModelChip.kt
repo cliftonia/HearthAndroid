@@ -36,12 +36,10 @@ import app.hearth.designsystem.isLargeFont
  * The name gives way before the effort does: where there is not room for all of it, its middle is left out. With
  * large text that would leave nothing of the name, so there the effort goes on a line under it. The chip grows taller
  * with its text rather than cutting it off.
- * [isEffortProminent] shows the effort in the brand colour, as research is, so that it is plain what the next
- * message will set off.
+ * It is a quiet chip, filled as the user's messages are, with the name in the text's colour and the effort in the
+ * quieter one. [isEffortProminent] shows the effort in the brand colour, as research is, so that it is plain what the
+ * next message will set off.
  */
-/** How strongly the effort is drawn beside the model's name on the chip. */
-private const val EFFORT_ALPHA = 0.78f
-
 @Composable
 internal fun ModelChip(name: String, effort: String, label: String, modifier: Modifier = Modifier, isEffortProminent: Boolean = false, onClick: () -> Unit) {
     val colors = HearthTheme.colors
@@ -52,8 +50,8 @@ internal fun ModelChip(name: String, effort: String, label: String, modifier: Mo
         .heightIn(min = HearthTheme.sizes.controlS)
         // Two lines in a pill would be an oval, so the stacked chip has the field's corners.
         .clip(if (isLarge) HearthTheme.shapes.field else HearthTheme.shapes.pill)
-        // The brand colour, as the voice button beside it, so the two read as a pair.
-        .background(colors.pine)
+        // The quiet fill of the user's messages, so the chip does not vie with the send button beside it.
+        .background(colors.bubble)
         .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
         .padding(horizontal = HearthTheme.spacing.xl, vertical = HearthTheme.spacing.xxs)
     val nameRoom = Modifier.widthIn(max = HearthTheme.sizes.chipLabelMaxWidth)
@@ -62,7 +60,7 @@ internal fun ModelChip(name: String, effort: String, label: String, modifier: Mo
             Text(
                 effort,
                 // Quieter than the name, except where it must stand out, as research does.
-                color = if (isEffortProminent) colors.onPine else colors.onPine.copy(alpha = EFFORT_ALPHA),
+                color = if (isEffortProminent) colors.pine else colors.mute,
                 style = HearthTheme.type.footnote,
                 maxLines = 1,
                 softWrap = false,
@@ -73,12 +71,12 @@ internal fun ModelChip(name: String, effort: String, label: String, modifier: Mo
     if (isLarge) {
         // Large text has no room for both on one line, so the effort goes under the name rather than squeezing it.
         Column(chip, verticalArrangement = Arrangement.Center) {
-            MiddleTruncatedText(name, colors.onPine, HearthTheme.type.footnoteStrong, nameRoom)
+            MiddleTruncatedText(name, colors.ink, HearthTheme.type.chipName, nameRoom)
             effortText()
         }
     } else {
         Row(chip, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HearthTheme.spacing.s)) {
-            MiddleTruncatedText(name, colors.onPine, HearthTheme.type.footnoteStrong, Modifier.weight(1f, fill = false).then(nameRoom))
+            MiddleTruncatedText(name, colors.ink, HearthTheme.type.chipName, Modifier.weight(1f, fill = false).then(nameRoom))
             effortText()
         }
     }

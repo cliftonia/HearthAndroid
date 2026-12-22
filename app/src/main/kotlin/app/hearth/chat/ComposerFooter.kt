@@ -98,21 +98,18 @@ fun ComposerFooter(
     val isHeld = viewModel.holdToTalk.isActive
     val isRecordingHeld = viewModel.holdToTalk.isRecording
     val field = rememberDraftField(viewModel.draft, presenter::draftAction)
-    val placeholder = when {
-        // With a picture already made, what is typed is taken to be about it unless it plainly starts another.
-        isPictureMode && viewModel.pendingImages.isEmpty() && viewModel.conversation.messages.any { it.isPicture } ->
-            stringResource(R.string.picture_follow_up_placeholder)
-        isPictureMode && viewModel.pendingImages.isEmpty() -> stringResource(R.string.picture_placeholder)
-        isPictureMode -> stringResource(R.string.picture_change_placeholder)
-        // Research says so in the field too, where it shows even while the composer is at rest.
-        isResearchChosen -> stringResource(R.string.research_placeholder)
-        // At rest the composer says what can be done with it, a reply once the chat is under way; once opened it
-        // says who is being written to.
-        !isExpanded && viewModel.conversation.messages.isNotEmpty() -> stringResource(R.string.composer_placeholder_reply)
-        !isExpanded -> stringResource(R.string.composer_placeholder_resting)
-        model != null -> stringResource(R.string.composer_placeholder_model, model.displayName)
-        else -> stringResource(R.string.composer_placeholder)
-    }
+    val placeholder = stringResource(
+        composerPlaceholder(
+            ComposerPlaceholderState(
+                isPictureMode = isPictureMode,
+                hasPendingImages = viewModel.pendingImages.isNotEmpty(),
+                hasPicture = viewModel.conversation.messages.any { it.isPicture },
+                isResearchChosen = isResearchChosen,
+                isExpanded = isExpanded,
+                hasMessages = viewModel.conversation.messages.isNotEmpty(),
+            ),
+        ),
+    )
     // A different conversation starts with the composer at rest.
     LaunchedEffect(viewModel.conversation.id) { focusManager.clearFocus() }
     // Words dictated by holding are there to be read and sent, so the composer opens out with the keyboard.

@@ -5,6 +5,9 @@ import androidx.compose.ui.unit.dp
 
 /** The fixed sizes of symbols, controls and the few things with a set width. */
 class HearthSizes {
+    /** The least width of a menu hung from a control, such as the plus button's. */
+    val menuMinWidth: Dp = 260.dp
+
     /** A symbol tucked into a line of text. */
     val iconXs: Dp = 14.dp
 

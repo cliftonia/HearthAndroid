@@ -52,11 +52,11 @@
     <string name="greet_friday_named">Happy Friday, %1$s.</string>
     <string name="greet_saturday_named">Happy Saturday, %1$s.</string>
 
-    <string name="composer_placeholder">Message</string>
     <string name="composer_placeholder_resting">Type or hold to talk</string>
     <string name="composer_placeholder_reply">Reply or hold to talk</string>
     <string name="composer_release_to_stop">Release to stop</string>
-    <string name="composer_placeholder_model">Message %1$s</string>
+    <string name="composer_placeholder_writing_new">How can I help you today?</string>
+    <string name="composer_placeholder_writing_reply">Reply</string>
     <string name="composer_thinking_off">Off</string>
     <string name="composer_thinking_light">Light</string>
     <string name="composer_thinking_medium">Medium</string>
@@ -308,8 +308,6 @@
     <string name="memory_notice_updated">Memory updated: %1$s</string>
     <string name="memory_notice_forgotten">Forgotten: %1$s</string>
     <string name="composer_attach">Attach</string>
-    <string name="composer_add_title">Add to chat</string>
-    <string name="composer_photos">Photos</string>
     <string name="composer_choose_file">Add files</string>
     <string name="composer_take_photo">Camera</string>
     <string name="composer_schedule_task">Schedule a task</string>

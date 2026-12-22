@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
@@ -92,7 +93,8 @@ internal fun MessageList(
                 end = margin,
                 bottom = bottomPadding + HearthTheme.spacing.xl,
             ),
-            verticalArrangement = Arrangement.spacedBy(HearthTheme.spacing.gapS),
+            // A conversation shorter than the screen begins at the top, beneath the header, and grows downwards.
+            verticalArrangement = Arrangement.spacedBy(HearthTheme.spacing.gapS, Alignment.Top),
         ) {
             items(messages, key = { it.id.raw }) { message ->
                 val isLast = message.id == messages.last().id
