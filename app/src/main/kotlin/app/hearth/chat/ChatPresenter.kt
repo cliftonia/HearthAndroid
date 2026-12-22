@@ -33,12 +33,14 @@ import app.hearth.shared.UndoPresenter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What the chat asks of the coordinator: the screens it cannot open itself. */
 interface ChatPresenterDelegate {
@@ -113,6 +115,9 @@ class ChatPresenter(
     /** The message being sent and answered, with the naming and suggestions that follow the answer. */
     private var turnJob: Job? = null
 
+    /** The failure of the last asking for the models, if it failed: while the banner shows it, retry asks for them again. */
+    private var modelRefreshError: ErrorViewConfiguration? = null
+
     /**
      * What was typed and not sent in each chat other than the open one, kept while the app runs, so that each chat
      * has its own draft to come back to and none follows the user into another.
@@ -126,11 +131,14 @@ class ChatPresenter(
         try {
             dependencies.modelStore.refresh(dependencies.settingsStore.settings.value)
             state.update { it.copy(error = null) }
+            modelRefreshError = null
         } catch (failure: ChatError.ServerNotConfigured) {
             // The empty state invites the user to add a server; no error is shown for it.
         } catch (failure: ChatError) {
             Log.e(TAG, "Refreshing models failed: ${failure.javaClass.simpleName}")
-            state.update { it.copy(error = ErrorViewConfiguration.from(failure)) }
+            val error = ErrorViewConfiguration.from(failure)
+            modelRefreshError = error
+            state.update { it.copy(error = error) }
         }
         selectAvailableModel()
     }
@@ -200,10 +208,12 @@ class ChatPresenter(
         if (it.conversation.messages.isEmpty()) it.copy(conversation = it.conversation.copy(isPrivate = !it.conversation.isPrivate)) else it
     }
 
-    /** Repeats what failed: fetching the models if there are none, otherwise the last reply. */
+    /** Repeats what failed: fetching the models if that is what failed or there are none, otherwise the last reply. */
     fun retryAction() {
+        // The very failure on show, not one like it: a reply that failed since is asked for again.
+        val isModelRefreshOwed = state.value.error.let { it != null && it === modelRefreshError }
         state.update { it.copy(error = null) }
-        if (dependencies.modelStore.models.value.isEmpty()) {
+        if (isModelRefreshOwed || dependencies.modelStore.models.value.isEmpty()) {
             scope.launch { refreshModelsAction() }
         } else {
             regenerateAction()
@@ -220,7 +230,14 @@ class ChatPresenter(
         // A picture is asked for again from the picture server, not from the chat model.
         if (previous?.isPicture == true || (previous == null && current.isPictureMode)) {
             state.update { it.copy(conversation = it.conversation.copy(messages = messages.dropLast(1))) }
-            turnJob = scope.launch { submitPicture(asked) }
+            turnJob = scope.launch {
+                try {
+                    submitPicture(asked)
+                } finally {
+                    // Reached as well when the attempt is stopped, which is when a cancelled coroutine can write nothing.
+                    withContext(NonCancellable) { restorePicture(previous, asked) }
+                }
+            }
             return
         }
         val model = current.selectedModel ?: return

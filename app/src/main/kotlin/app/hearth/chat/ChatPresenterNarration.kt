@@ -58,7 +58,8 @@ private suspend fun ChatPresenter.speaking(id: MessageId, speak: suspend () -> U
     } catch (failure: Exception) {
         Log.e(ChatPresenter.TAG, "Reading aloud failed: ${failure.javaClass.simpleName}")
         val error = ErrorViewConfiguration.from(failure).let { if (it.kind == ErrorKind.SERVER) ErrorViewConfiguration(ErrorKind.SPEECH_FAILED) else it }
-        state.update { it.copy(error = error) }
+        // The banner's retry asks for the reply again, which is not what failed here.
+        state.update { it.copy(error = error.withoutRetry) }
     } finally {
         state.update { if (it.speakingMessageId == id) it.copy(speakingMessageId = null) else it }
     }

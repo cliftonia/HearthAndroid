@@ -77,6 +77,17 @@ fun ChatPresenter.togglePictureModeAction() {
 /** Chooses the model new pictures are made with, and remembers it. */
 fun ChatPresenter.selectPictureModelAction(model: ImageModelKind) = updateSettings { it.copy(imageModel = model) }
 
+/**
+ * Puts back the picture that another attempt was to replace, if that attempt failed or was stopped and left nothing
+ * in its place: the conversation then ends with the message that [asked] for it. Nothing is done when the new picture
+ * came, or when another conversation has been opened, whose saved copy still holds the picture.
+ */
+internal suspend fun ChatPresenter.restorePicture(previous: Message?, asked: Message) {
+    if (previous == null || state.value.conversation.messages.lastOrNull()?.id != asked.id) return
+    state.update { it.copy(conversation = it.conversation.copy(messages = it.conversation.messages + previous)) }
+    save(state.value.conversation)
+}
+
 /** Adds the user's message and answers it with a picture: a new one from its words, or its photo changed or enlarged. */
 internal suspend fun ChatPresenter.submitPicture(message: Message) {
     stopDictation()

@@ -20,6 +20,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // Making a reply: adding the message, streaming the answer, saving it, then naming the chat and suggesting what to ask next.
@@ -44,7 +45,12 @@ internal suspend fun ChatPresenter.submit(message: Message, style: ReplyStyle = 
         )
     }
     reply(model, style, onDelta = onDelta)
-    if (isFirstMessage) nameConversation(conversation.id, text, model)
+    when {
+        !isFirstMessage -> Unit
+        // A spoken reply is only finished being said once this returns, so the name is not waited for.
+        style == ReplyStyle.VOICE -> scope.launch { nameConversation(conversation.id, text, model) }
+        else -> nameConversation(conversation.id, text, model)
+    }
     if (style == ReplyStyle.CHAT) suggestFollowUps(model)
 }
 

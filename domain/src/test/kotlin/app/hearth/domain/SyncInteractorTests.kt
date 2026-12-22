@@ -194,6 +194,52 @@ class SyncInteractorTests {
     }
 
     @Test
+    fun `a chat renamed here while earlier changes of the page were applied is not overwritten`() = runTest {
+        val hub = FakeHub()
+        val device = SyncDevice(hub)
+        val chat = SyncSamples.conversation("Open")
+        device.conversations.save(chat)
+        device.syncNow()
+        val arriving = SyncSamples.conversation("Arriving")
+        hub.seed(SyncItemKey.conversation(arriving.id), at = 1_400_000, body = SyncSamples.body(arriving))
+        hub.seed(SyncItemKey.conversation(chat.id), at = 1_500_000, body = SyncSamples.body(chat.copy(title = "Renamed elsewhere")))
+        // The rename is made here, later than the one on the hub, while the first change of the page is written.
+        device.onConversationSaved = { saved ->
+            if (saved.id == arriving.id) {
+                device.now = 2_000_000
+                device.conversations.rename(chat.id, "Renamed here")
+            }
+        }
+
+        device.syncNow()
+
+        assertEquals("Renamed here", device.conversations.conversation(chat.id)?.title)
+        assertEquals("Renamed here", SyncSamples.conversation(hub.envelope(SyncItemKind.CONVERSATION, chat.id.raw)).title)
+        assertNotNull(device.conversations.conversation(arriving.id))
+    }
+
+    @Test
+    fun `a chat begun to be written while earlier changes of the page were applied waits, and the cursor with it`() = runTest {
+        val hub = FakeHub()
+        val device = SyncDevice(hub)
+        val chat = SyncSamples.conversation("Open")
+        device.conversations.save(chat)
+        device.syncNow()
+        val arriving = SyncSamples.conversation("Arriving")
+        hub.seed(SyncItemKey.conversation(arriving.id), at = 1_400_000, body = SyncSamples.body(arriving))
+        hub.seed(SyncItemKey.conversation(chat.id), at = 1_500_000, body = SyncSamples.body(chat.copy(title = "Renamed elsewhere")))
+        device.onConversationSaved = { saved -> if (saved.id == arriving.id) device.busy = setOf(chat.id) }
+
+        device.syncNow()
+        assertEquals("Open", device.conversations.conversation(chat.id)?.title)
+        assertEquals(hub.latestSeq - 1, device.sync.journal.cursor)
+
+        device.busy = emptySet()
+        device.syncNow()
+        assertEquals("Renamed elsewhere", device.conversations.conversation(chat.id)?.title)
+    }
+
+    @Test
     fun `a busy chat changed here is not sent until it is finished`() = runTest {
         val hub = FakeHub()
         val device = SyncDevice(hub)
@@ -333,6 +379,43 @@ class SyncInteractorTests {
 
         assertEquals(1, device.syncNow())
         assertEquals(1, hub.all.size)
+    }
+
+    @Test
+    fun `an item too large for the hub is not sent again until it changes`() = runTest {
+        val hub = FakeHub()
+        val device = SyncDevice(hub)
+        val large = SyncSamples.conversation("Pictures")
+        val key = SyncItemKey.conversation(large.id)
+        device.conversations.save(large)
+        hub.tooLargeIds = setOf(large.id.raw)
+
+        assertEquals(1, device.syncNow())
+        assertEquals(1, device.syncNow())
+        assertEquals(1, hub.puts.count { it == key })
+
+        device.conversations.rename(large.id, "Fewer pictures")
+        hub.tooLargeIds = emptySet()
+        assertEquals(0, device.syncNow())
+        assertEquals(2, hub.puts.count { it == key })
+        assertNotNull(hub.envelope(SyncItemKind.CONVERSATION, large.id.raw))
+    }
+
+    @Test
+    fun `the journal is written now and then while many items are sent, and whole at the end`() = runTest {
+        val hub = FakeHub()
+        val device = SyncDevice(hub)
+        repeat(60) { device.conversations.save(SyncSamples.conversation("Chat $it")) }
+        val writesBefore = device.journalWrites
+
+        device.syncNow()
+
+        assertEquals(60, hub.all.size)
+        // Once for the page pulled, twice among the sixty uploads, and once at the end.
+        assertEquals(4, device.journalWrites - writesBefore)
+        val relaunched = SyncStore(device.storeProvider).also { it.load() }
+        assertEquals(device.sync.journal.seen, relaunched.journal.seen)
+        assertEquals(60, relaunched.journal.seen.size)
     }
 
     @Test

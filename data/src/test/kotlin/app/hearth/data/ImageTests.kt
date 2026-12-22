@@ -191,6 +191,27 @@ class ImageServiceTests {
     }
 
     @Test
+    fun `a job the server has forgotten is given up on after three looks, long before the wait runs out`() = runBlocking {
+        val idle = """{"queue_running":[],"queue_pending":[]}"""
+        val server = Server(queued + ("/queue" to idle), patienceMillis = 2_000, waitingPatienceMillis = 2_000)
+        assertFailsWith<ImageServiceError.NoPicture> { server.service.render("http://host.example", fox) }
+        assertEquals(3, server.paths.count { it == "GET /history/p1" })
+        // There is nothing on the server to take off.
+        assertEquals(emptyList(), server.told)
+    }
+
+    @Test
+    fun `a job missing for a moment between finishing and its record is still waited for`() = runBlocking {
+        val idle = """{"queue_running":[],"queue_pending":[]}"""
+        val asked = AtomicInteger()
+        val server = Server(
+            mapOf("/prompt" to """{"prompt_id":"p1"}""", "/view" to "PNG", "/queue" to idle),
+            changing = mapOf("/history/p1" to { if (asked.getAndIncrement() < 2) "{}" else done }),
+        )
+        assertEquals("PNG", server.service.render("http://host.example", fox).toString(Charsets.UTF_8))
+    }
+
+    @Test
     fun `a waiting picture says how many come first, then that its turn has come`() = runBlocking {
         val asked = AtomicInteger()
         val server = Server(

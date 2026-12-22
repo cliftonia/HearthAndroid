@@ -19,14 +19,22 @@ import kotlinx.serialization.json.JsonObject
 
 // Push
 
+/** How many uploads pass between writes of the journal. */
+private const val JOURNAL_INTERVAL = 25
+
 /** Sends every local change the hub does not yet hold. Returns how many were too large to send. */
 internal suspend fun SyncInteractor.push(url: String, token: String?): Int {
     val busy = stores.conversations.conversations.value.filter { isBusy(it.id) }.map { SyncItemKey.conversation(it.id) }.toSet()
     val entries = planner.pushes(localItems(), stores.sync.journal, busy)
     var tooLarge = 0
     val adopted = mutableSetOf<SyncItemKey>()
-    for (entry in entries) {
+    for ((index, entry) in entries.withIndex()) {
         currentCoroutineContext().ensureActive()
+        // Found too large at this very version before: it is not built and weighed again until it changes.
+        if (stores.sync.tooLarge[entry.key] == entry.stamp) {
+            tooLarge += 1
+            continue
+        }
         val change = change(entry) ?: continue
         when (val result = provider.put(url, token, entry.key, change)) {
             is SyncPutResultDto.Accepted -> stores.sync.updateJournal { journal ->
@@ -41,9 +49,14 @@ internal suspend fun SyncInteractor.push(url: String, token: String?): Int {
                 val decision = planner.decide(SyncStamp(newer.updatedAt, newer.updatedBy), newer.deleted, localState(newer) ?: SyncPlanner.LocalState())
                 carryOut(decision, newer)?.let(adopted::add)
             }
-            SyncPutResultDto.TooLarge -> tooLarge += 1
+            SyncPutResultDto.TooLarge -> {
+                tooLarge += 1
+                stores.sync.tooLarge[entry.key] = entry.stamp
+            }
         }
-        stores.sync.persistJournal()
+        // Progress is written now and then, and by `sync()` at the end, whether it ends well or not: writing the
+        // whole journal after every item made a first sync of thousands of chats slow.
+        if ((index + 1) % JOURNAL_INTERVAL == 0) stores.sync.persistJournal()
     }
     if (adopted.isNotEmpty()) didApplyRemote(adopted)
     log("Pushed ${entries.size}; adopted ${adopted.size}; too large $tooLarge")

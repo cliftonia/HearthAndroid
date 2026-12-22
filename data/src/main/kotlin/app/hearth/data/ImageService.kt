@@ -180,6 +180,7 @@ class ImageService internal constructor(
         val histories = MapSerializer(String.serializer(), ComfyHistoryDto.serializer())
         val queuedAt = System.nanoTime()
         var startedAt: Long? = null
+        var timesMissing = 0
         while (true) {
             delay(pollIntervalMillis)
             val answer = client.bytes(Request.Builder().url(HearthHttp.url(baseUrl, "history/$promptId")).build())
@@ -192,11 +193,24 @@ class ImageService internal constructor(
             }
             // A queue that cannot be read is no reason to give up on the picture; it is asked after again next time.
             val queue = queueState(baseUrl)
-            if (queue != null && promptId in queue.runningIds) {
-                startedAt = startedAt ?: System.nanoTime()
-                onProgress(ImageProgressDto.Working)
-            } else {
-                queue?.jobsAhead(promptId)?.let { onProgress(ImageProgressDto.Waiting(it)) }
+            val ahead = queue?.jobsAhead(promptId)
+            when {
+                queue == null -> Unit
+                promptId in queue.runningIds -> {
+                    startedAt = startedAt ?: System.nanoTime()
+                    timesMissing = 0
+                    onProgress(ImageProgressDto.Working)
+                }
+                ahead != null -> {
+                    timesMissing = 0
+                    onProgress(ImageProgressDto.Waiting(ahead))
+                }
+                // Neither done, running nor waiting: a server that restarted has forgotten the job. A few looks are
+                // allowed, for the moment between finishing and being written into the history.
+                else -> {
+                    timesMissing += 1
+                    if (timesMissing >= MISSING_LIMIT) throw ImageServiceError.NoPicture()
+                }
             }
             val now = System.nanoTime()
             val isOverdue = startedAt?.let { now - it > TimeUnit.MILLISECONDS.toNanos(patienceMillis) }
@@ -236,6 +250,9 @@ class ImageService internal constructor(
 
     private companion object {
         val JPEG = "image/jpeg".toMediaType()
+
+        /** How many looks in a row may find a job nowhere before it is taken to be lost. */
+        const val MISSING_LIMIT = 3
 
         /** Reads an answer as what it should be. One that is something else, such as another service's page, is the server's failure. */
         fun <T> decoded(body: ByteArray, decode: (String) -> T): T {

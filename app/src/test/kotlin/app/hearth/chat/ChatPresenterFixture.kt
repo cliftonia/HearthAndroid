@@ -85,6 +85,24 @@ internal class ChatPresenterFixture(
     var reply: List<ChatDelta> = listOf(ChatDelta.Text("Paris is the capital of France."))
     val requests = mutableListOf<ChatRequest>()
 
+    /** Whether the server fails to list its models, as when it has gone away. */
+    var isModelListFailing = false
+
+    /** How many times the server was asked for its models. */
+    var modelListCount = 0
+
+    /** The title the model writes for a chat, however long it takes over it. */
+    var title: suspend () -> String = { "" }
+
+    /** Whether the speech server fails to make a clip. */
+    var isSpeechFailing = false
+
+    /** The picture the picture server makes, however long it takes; the default never comes. */
+    var picture: suspend () -> ByteArray = { awaitCancellation() }
+
+    /** What the picture server can do. */
+    var pictureCapabilities = ImageCapabilities()
+
     var isOnScreen = false
     val posted = mutableListOf<ReplyNotification>()
     val played = mutableListOf<HapticKind>()
@@ -115,7 +133,11 @@ internal class ChatPresenterFixture(
     val projectStore = ProjectStore(ProjectDataProvider(loadAll = { emptyList() }, save = {}, delete = {}))
 
     private val chat = ChatDataProvider(
-        fetchModels = { listOf(model) },
+        fetchModels = {
+            modelListCount += 1
+            if (isModelListFailing) throw IOException("The server went away")
+            listOf(model)
+        },
         streamChat = { _, request ->
             requests += request
             val deltas = reply
@@ -124,7 +146,7 @@ internal class ChatPresenterFixture(
                 deltas.forEach { emit(it) }
             }
         },
-        complete = { _, _ -> "" },
+        complete = { _, _ -> title() },
     )
 
     /** What the web serves for a page that research reads. The default is a page worth reading. */
@@ -175,10 +197,13 @@ internal class ChatPresenterFixture(
         ChatPresenter.Dependencies(
             chat = ChatInteractor(chat, SearchDataProvider(search = { _, _ -> emptyList() })),
             speech = SpeechInteractor(
-                SpeechDataProvider(synthesize = { _, _, _ -> ByteArray(0) }, fetchVoices = { emptyList() }),
+                SpeechDataProvider(
+                    synthesize = { _, _, _ -> if (isSpeechFailing) throw IOException("The speech server went away") else ByteArray(0) },
+                    fetchVoices = { emptyList() },
+                ),
                 AudioPlaybackProvider(play = {}, stop = {}),
             ),
-            image = ImageInteractor(ImageDataProvider(fetchCapabilities = { ImageCapabilities() }, render = { _, _, _, _ -> awaitCancellation() })),
+            image = ImageInteractor(ImageDataProvider(fetchCapabilities = { pictureCapabilities }, render = { _, _, _, _ -> picture() })),
             research = ResearchInteractor(
                 researchChat,
                 SearchDataProvider(fetchPage = { page(it) }, search = { _, _ -> RESEARCH_SOURCES }),
@@ -188,7 +213,7 @@ internal class ChatPresenterFixture(
             notifications = NotificationProvider(isAllowed = { true }, post = { posted += it }),
             pictureWords = PictureWords(title = "Picture", caption = { _, seconds -> "Made in $seconds s" }),
             noticeWords = WORDS,
-            encodePicture = { null },
+            encodePicture = { String(it) },
             settingsStore = settingsStore,
             modelStore = ModelStore(chat.fetchModels),
             conversationStore = conversationStore,

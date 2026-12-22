@@ -14,11 +14,19 @@ enum class ErrorKind {
     RESEARCH_NOT_CONFIGURED, RESEARCH_SEARCH_FAILED, RESEARCH_NOTHING_FOUND, RESEARCH_NOTHING_READABLE, RESEARCH_NOTHING_RELEVANT,
 }
 
-/** What went wrong, for display. The detail is the server's own words, shown only for [ErrorKind.SERVER] and [ErrorKind.PICTURE_FAILED]. */
-data class ErrorViewConfiguration(val kind: ErrorKind, val detail: String = "") {
+/**
+ * What went wrong, for display. The detail is the server's own words, shown only for [ErrorKind.SERVER] and [ErrorKind.PICTURE_FAILED].
+ *
+ * @param isRetryOffered Whether a retry may be offered at all. It is not for a failure the banner's retry would not repeat.
+ */
+data class ErrorViewConfiguration(val kind: ErrorKind, val detail: String = "", val isRetryOffered: Boolean = true) {
     /** Whether trying the same thing again could help. An error that only a change of settings can fix offers no retry. */
     val canRetry: Boolean
-        get() = kind in RETRYABLE
+        get() = isRetryOffered && kind in RETRYABLE
+
+    /** The same words with no retry offered, for a failure the banner's retry would not repeat. */
+    val withoutRetry: ErrorViewConfiguration
+        get() = copy(isRetryOffered = false)
 
     /** Whether the failure was in making a picture, and is headed so. */
     val isAboutPicture: Boolean get() = kind.name.startsWith("PICTURE_")

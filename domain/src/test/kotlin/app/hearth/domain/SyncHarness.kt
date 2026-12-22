@@ -107,13 +107,22 @@ class SyncDevice(hub: FakeHub, var now: Long = 1_000_000) {
     val appliedRemotely = mutableListOf<Set<SyncItemKey>>()
     val reported = mutableListOf<SyncLocalChange>()
 
+    /** Run as each chat is written to this device's disk, as something happening while a sync is under way. */
+    var onConversationSaved: (suspend (Conversation) -> Unit)? = null
+
+    /** How many times the journal was written. */
+    var journalWrites = 0
+
     /** The clock's time, then a millisecond later for the next caller, so every stamp is distinct. */
     private val clock: () -> Long = { ++now }
 
     val conversations = ConversationStore(
         ConversationDataProvider(
             loadAll = { conversationFiles.values.toList() },
-            save = { conversationFiles[it.id] = it },
+            save = {
+                conversationFiles[it.id] = it
+                onConversationSaved?.invoke(it)
+            },
             delete = { conversationFiles.remove(it) },
             deleteAll = { conversationFiles.clear() },
         ),
@@ -130,7 +139,10 @@ class SyncDevice(hub: FakeHub, var now: Long = 1_000_000) {
         loadSettings = { settingsFile },
         saveSettings = { settingsFile = it },
         loadJournal = { journalFile },
-        saveJournal = { journalFile = it },
+        saveJournal = {
+            journalFile = it
+            journalWrites += 1
+        },
         readToken = { token },
         writeToken = { token = it },
     )

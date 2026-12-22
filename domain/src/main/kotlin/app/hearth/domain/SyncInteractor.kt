@@ -1,6 +1,7 @@
 package app.hearth.domain
 
 import app.hearth.data.HttpError
+import app.hearth.data.SyncEnvelopeDto
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
@@ -98,16 +99,31 @@ class SyncInteractor(
             val plan = planner.plan(page, cursor) { localState(it) }
             val held = stores.conversations.conversations.value.map { it.id }.toSet()
             val changed = mutableSetOf<SyncItemKey>()
-            page.items.zip(plan.decisions).forEach { (envelope, decision) -> carryOut(decision, envelope)?.let(changed::add) }
+            var heldAt: Long? = null
+            for (envelope in page.items) {
+                // The page was weighed before any of it was applied, and applying takes time: a copy changed, or
+                // begun to be written, since then is weighed again as its turn comes.
+                val decision = decide(envelope)
+                if (decision == SyncPlanner.PullDecision.LATER && heldAt == null) heldAt = envelope.seq - 1
+                carryOut(decision, envelope)?.let(changed::add)
+            }
             applied += changed.size
-            stores.sync.updateJournal { it.copy(cursor = plan.cursor) }
+            // The cursor stays before an item that must now wait, as it does before one the plan put off.
+            val next = heldAt?.let { minOf(plan.cursor, maxOf(it, cursor)) } ?: plan.cursor
+            stores.sync.updateJournal { it.copy(cursor = next) }
             stores.sync.persistJournal()
             if (changed.isNotEmpty()) didApplyRemote(changed)
             val taskChats = newTaskChats(changed, held)
             if (!isFirstContact && taskChats.isNotEmpty()) didReceiveTaskChats(taskChats)
-            if (!page.hasMore || plan.isHeldBack) break
+            if (!page.hasMore || plan.isHeldBack || heldAt != null) break
         }
         log("Pulled changes; applied $applied")
+    }
+
+    /** What to do with a received version, given what is held here at this moment. A kind this app does not sync is passed over. */
+    private fun decide(envelope: SyncEnvelopeDto): SyncPlanner.PullDecision {
+        val local = localState(envelope) ?: return SyncPlanner.PullDecision.NOTHING
+        return planner.decide(SyncStamp(envelope.updatedAt, envelope.updatedBy), envelope.deleted, local)
     }
 
     /** The chats among [changed] that a task filed and that were not among the chats [held] before. */

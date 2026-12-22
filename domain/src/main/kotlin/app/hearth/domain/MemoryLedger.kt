@@ -46,9 +46,11 @@ class MemoryLedger {
      */
     private fun refusal(fact: String, memories: List<Memory>): MemoryRefusal? {
         if (fact.isEmpty()) return MemoryRefusal.EMPTY
-        val key = comparable(fact)
-        return if (memories.any { comparable(it.text) == key }) MemoryRefusal.ALREADY_SAVED else null
+        return if (memories.any { isSameFact(it.text, fact) }) MemoryRefusal.ALREADY_SAVED else null
     }
+
+    /** Whether two memories say the same thing, whatever their case or accents. */
+    internal fun isSameFact(first: String, second: String): Boolean = comparable(first) == comparable(second)
 
     /** The text with its accents taken off and in lower case, so that "Café" and "cafe" are the same fact. */
     private fun comparable(text: String): String =

@@ -72,6 +72,7 @@ class SyncStore(
         provider.saveSettings(hearthJson.encodeToString(SyncSettings.serializer(), settings))
         if (isOtherHub) {
             journal = journal.forgettingHub()
+            tooLarge.clear()
             lastSyncedState.value = null
             failureState.value = null
             persistJournal()
@@ -114,6 +115,12 @@ class SyncStore(
     }
 
     // Running a sync
+
+    /**
+     * The items found too large for the hub, each at the version that was. Kept only while the app runs, and only for
+     * the hub that refused them: after a restart, or for another hub, each is weighed once more.
+     */
+    val tooLarge = mutableMapOf<SyncItemKey, SyncStamp>()
 
     /** Changes the journal in memory; [persistJournal] writes it. */
     fun updateJournal(change: (SyncJournal) -> SyncJournal) {
@@ -161,6 +168,7 @@ class SyncStore(
         failureState.value = null
         syncingState.value = false
         journal = SyncJournal()
+        tooLarge.clear()
         lastSyncedState.value = null
         writes.withLock {
             try {

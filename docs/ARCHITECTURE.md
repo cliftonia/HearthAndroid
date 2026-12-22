@@ -179,6 +179,19 @@ A test builds one from lambdas; nothing is mocked. Four providers, `AudioPlaybac
 `ImageError` or `ResearchError` where the meaning matters. A presenter catches at the action, logs the kind of failure (never its content),
 and puts an `ErrorViewConfiguration` in its state for the screen to word.
 
+**Retry repeats what failed.** The chat's banner offers Retry for a failure that trying again might not meet
+(`canRetry`). `retryAction` asks for the models again when the failure on show is that of asking for them, even while an earlier
+list is still held, and otherwise asks for the last reply again. A failure to read a reply aloud is shown
+`withoutRetry`, since asking for the reply again is not what failed. "Try again" on a picture takes the old picture
+away while the new one is made, and `restorePicture` puts it back if the attempt fails or is stopped and leaves
+nothing in its place.
+
+**Reading a reply aloud as it is written.** `SpokenReplyFeed` hands the reply to `SentenceChunker` a piece at a
+time, and the chunker remembers whether the text so far ends inside a fenced block of code: the block is left out
+however many pieces it arrives in, and the sentence after it is spoken. In a voice conversation the first turn of a
+new chat does not wait for the chat's name (`submit`): the turn is over when the reply is, so the last sentence is
+said and listening begins again while the name is still being written.
+
 ## Projects
 
 A project gathers chats round a subject. It has a name, instructions and reference files, and every chat in it
@@ -576,6 +589,24 @@ app, with the same wording.
   process for the job starts the reading as at any launch), and syncs only if every store was read and sync is on,
   joining a sync already under way rather than starting another.
 
+Guards within one sync, the iPhone app's own:
+
+- **Each change is weighed as its turn comes.** A page of up to 200 changes is planned at once for its cursor, but
+  applying takes time, so `pull` asks `SyncPlanner.decide` again for each item just before carrying it out. A chat
+  renamed, or begun to be written to, while earlier items were applied is then kept or put off, not overwritten,
+  and the cursor stays before an item that must now wait.
+- **A memory from another device is added to the list as it now is.** `MemoryStore.applyRemote` changes the list
+  before it waits for the write, and undoes the change if the write fails, so a memory saved here meanwhile is not
+  lost.
+- **The same memory from two devices is kept once.** Devices used apart may each have remembered the same fact
+  under its own identifier. `MemoryStore.applyRemote` compares as the ledger does (`MemoryLedger.isSameFact`,
+  whatever the case or accents) and keeps the one whose identifier sorts first, which every device and the iPhone
+  app work out alike: the other is passed over when it arrives, or, when it is the one held, forgotten as a
+  deletion sync hears of, the arriving one taking its handle.
+- **An item too large for the hub** is remembered at that version (`SyncStore.tooLarge`, for as long as the app
+  runs and the hub stays the same) and not built again until it changes.
+- **The journal is written every 25 uploads** and at the end of a sync, not after each item.
+
 ## Hold to talk
 
 Holding the resting, empty composer dictates into it. The account of a press is `HoldToTalk` in `chat/`, a value
@@ -593,6 +624,11 @@ The rule that matters: **the recogniser is never left listening with nobody hold
 
 The words wait in the press until it ends, then go into the draft; nothing is sent. The dots in the recording row
 follow the level the recogniser reports (`VoiceLevelMeter`, `VoiceLevelDots`).
+
+A finger counts as holding once it has rested for 180 milliseconds (`HOLD_DELAY_MILLIS`), as on the iPhone. The
+iPhone app also readies its recogniser as the finger lands; here nothing is readied ahead. Making a
+`SpeechRecognizer` costs next to nothing, and what takes the time, binding to the phone's recognition service, is
+done only by `startListening`, which also opens the microphone, and that must wait for the hold.
 
 ## Voice with the camera
 
@@ -743,3 +779,8 @@ of the app may be tapped after the next is installed.
 **The picture server shares one graphics card with the chat server.** `ImageInteractor` therefore asks the chat
 server to unload its models before every picture and the picture server to free its memory after it, also when
 the picture fails or is given up on. Keep both when changing it.
+
+**A picture job the server has forgotten is given up on.** A picture server that restarted holds the job nowhere:
+not in its history, not running, not waiting. `ImageService` allows three looks in a row that read the queue and
+find the job in none of them, for the moment between finishing and being written into the history, and then fails
+with no picture, well before either wait runs out. A queue that cannot be read counts for nothing either way.

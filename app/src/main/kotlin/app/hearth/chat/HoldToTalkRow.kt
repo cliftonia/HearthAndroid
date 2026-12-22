@@ -34,8 +34,8 @@ import app.hearth.designsystem.HearthTheme
 
 // These measures belong to the held composer alone, so they are kept here and not in the theme.
 
-/** How long a finger rests before it counts as holding. Anything shorter is a tap. */
-private const val HOLD_DELAY_MILLIS = 300L
+/** How long a finger rests before it counts as holding. Anything shorter is a tap, and a tap is over well within it. */
+private const val HOLD_DELAY_MILLIS = 180L
 
 /** How far past the field's edge a held finger may wander before it counts as having slid off. */
 private val SlideOffAllowance = 24.dp

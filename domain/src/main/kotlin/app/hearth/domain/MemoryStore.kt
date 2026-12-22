@@ -71,21 +71,42 @@ class MemoryStore(private val provider: MemoryDataProvider, private val now: () 
     /**
      * Keeps a memory from another device, written as it came, stamp included. A memory already held keeps its handle;
      * a new one is given the next free handle on this device.
+     *
+     * Two devices used apart may each have remembered the same fact. Then only one is kept, the one whose identifier
+     * sorts first, which every device works out alike: the other is passed over if it is the one arriving, and
+     * forgotten as a deletion sync hears of if it is the one held.
      */
     internal suspend fun applyRemote(memory: Memory) {
         val existing = state.value.firstOrNull { it.syncId == memory.syncId }
-        val kept = memory.copy(id = existing?.id ?: ledger.nextId(state.value))
-        val after = if (existing == null) state.value + kept else state.value.map { if (it.syncId == memory.syncId) kept else it }
-        provider.save(after)
-        state.value = after
+        val twin = if (existing == null) state.value.firstOrNull { ledger.isSameFact(it.text, memory.text) } else null
+        if (twin != null && twin.syncId < memory.syncId) return
+        val others = state.value.filter { it.syncId != twin?.syncId }
+        val kept = memory.copy(id = existing?.id ?: twin?.id ?: ledger.nextId(others))
+        keep(if (existing == null) others + kept else others.map { if (it.syncId == memory.syncId) kept else it })
+        if (twin != null) {
+            onLocalChange?.invoke(SyncLocalChange.Deleted(SyncItemKey.memory(twin.syncId), SyncClock.stamp(now(), twin.updatedAt)))
+        }
     }
 
     /** Forgets a memory another device deleted. One not held is no change. */
     internal suspend fun deleteRemote(syncId: String) {
         if (state.value.none { it.syncId == syncId }) return
-        val after = state.value.filter { it.syncId != syncId }
-        provider.save(after)
+        keep(state.value.filter { it.syncId != syncId })
+    }
+
+    /**
+     * Takes the list as it now is and writes it, undoing the change if it cannot be written. The list changes before
+     * the write is waited for, so that a memory saved on this device meanwhile is added to it, not lost.
+     */
+    private suspend fun keep(after: List<Memory>) {
+        val before = state.value
         state.value = after
+        try {
+            provider.save(after)
+        } catch (failure: IOException) {
+            state.value = before
+            throw failure
+        }
     }
 
     // Sync stamps

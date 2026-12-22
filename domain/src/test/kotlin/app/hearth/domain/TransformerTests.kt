@@ -209,6 +209,16 @@ class SpeechTests {
     }
 
     @Test
+    fun `code that arrives in pieces is not read out, and what follows it is`() {
+        val chunker = SentenceChunker()
+        val pieces = listOf("Here is the function you asked for:\n", "```kotlin\nfun add() {\n", "    return a + b\n}\n```\nCall it with two numbers.\n")
+
+        val spoken = pieces.flatMap { chunker.append(it) } + chunker.finish()
+
+        assertEquals(listOf("Here is the function you asked for:", "Call it with two numbers."), spoken)
+    }
+
+    @Test
     fun `markup is not read aloud`() {
         val text = "## Title\n- **Bold** item [1]\nSee [the site](https://example.com) or https://x.example/y\n```kotlin\nval a = 1\n```"
         assertEquals("Title\nBold item \nSee the site or", SentenceChunker.speakable(text))

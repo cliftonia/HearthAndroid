@@ -7,7 +7,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -59,6 +64,7 @@ class MemoryLedgerTests {
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class StoreTests {
 
     private class Disk {
@@ -103,6 +109,79 @@ class StoreTests {
         disk.isFailing = false
         assertTrue(store.apply(MemoryRequest.Save("Likes tea"), isFromUser = false) is MemoryOutcome.Saved)
         assertEquals(1, store.memories.value.size)
+    }
+
+    @Test
+    fun `a memory saved here while one from another device is being written is not lost`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        var saveCount = 0
+        // The first write, of the memory from the other device, waits; those after it do not.
+        val store = MemoryStore(MemoryDataProvider(load = { emptyList() }, save = { if (saveCount++ == 0) gate.await() }))
+        val arriving = launch { store.applyRemote(remembered("Drinks tea", FIRST_ID)) }
+        runCurrent()
+
+        store.apply(MemoryRequest.Save("Lives by the sea"), isFromUser = true)
+        gate.complete(Unit)
+        arriving.join()
+
+        assertEquals(listOf("Drinks tea", "Lives by the sea"), store.memories.value.map { it.text })
+        assertEquals(listOf("m1", "m2"), store.memories.value.map { it.id.raw })
+    }
+
+    @Test
+    fun `a memory from another device that cannot be written is not kept`() = runTest {
+        val disk = Disk()
+        val store = MemoryStore(disk.memories)
+        disk.isFailing = true
+
+        assertFailsWith<IOException> { store.applyRemote(remembered("Drinks tea", FIRST_ID)) }
+
+        assertTrue(store.memories.value.isEmpty())
+    }
+
+    /** A store holding one memory, and the deletions it tells sync of. */
+    private suspend fun storeHolding(memory: Memory): Pair<MemoryStore, List<SyncItemKey>> {
+        val store = MemoryStore(MemoryDataProvider(load = { listOf(memory) }, save = {}))
+        store.load()
+        val deleted = mutableListOf<SyncItemKey>()
+        store.onLocalChange = { change -> if (change is SyncLocalChange.Deleted) deleted += change.key }
+        return store to deleted
+    }
+
+    private fun remembered(text: String, syncId: String) = Memory(MemoryId("m1"), text, isFromUser = false, createdAt = 0, updatedAt = 0, syncId = syncId)
+
+    @Test
+    fun `the same fact from another device is passed over when the one held sorts first`() = runTest {
+        val held = remembered("Lives in Brisbané.", FIRST_ID)
+        val (store, deleted) = storeHolding(held)
+
+        store.applyRemote(remembered("lives in brisbane.", SECOND_ID))
+
+        assertEquals(listOf(held), store.memories.value)
+        assertTrue(deleted.isEmpty())
+    }
+
+    @Test
+    fun `the same fact from another device replaces the one held when it sorts first, and sync hears of the loss`() = runTest {
+        val held = remembered("Lives in Brisbane.", SECOND_ID)
+        val (store, deleted) = storeHolding(held)
+
+        store.applyRemote(remembered("Lives in Brisbane.", FIRST_ID).copy(id = MemoryId("")))
+
+        assertEquals(listOf(FIRST_ID), store.memories.value.map { it.syncId })
+        assertEquals(listOf(held.id), store.memories.value.map { it.id })
+        assertEquals(listOf(SyncItemKey.memory(SECOND_ID)), deleted)
+    }
+
+    @Test
+    fun `a different fact from another device is kept beside the one held`() = runTest {
+        val (store, deleted) = storeHolding(remembered("Lives in Brisbane.", SECOND_ID))
+
+        store.applyRemote(remembered("Drinks tea.", FIRST_ID).copy(id = MemoryId("")))
+
+        assertEquals(listOf("Lives in Brisbane.", "Drinks tea."), store.memories.value.map { it.text })
+        assertEquals(listOf("m1", "m2"), store.memories.value.map { it.id.raw })
+        assertTrue(deleted.isEmpty())
     }
 
     @Test
@@ -202,6 +281,12 @@ class StoreTests {
         listOf("tel:123", "javascript:alert(1)", "intent://x", "file:///a", "https://", "nonsense").forEach {
             assertFalse(SearchSource.isWebLink(it), it)
         }
+    }
+
+    private companion object {
+        /** Two identifiers for sync, the first sorting before the second. */
+        const val FIRST_ID = "00000000-0000-0000-0000-000000000001"
+        const val SECOND_ID = "00000000-0000-0000-0000-000000000002"
     }
 }
 
