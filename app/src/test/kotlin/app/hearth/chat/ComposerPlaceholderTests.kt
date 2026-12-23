@@ -32,29 +32,27 @@ class ComposerPlaceholderTests {
     }
 
     @Test
-    fun `the menu offers everything, in order, where the phone and the servers allow it`() {
-        val groups = attachmentMenuGroups(hasCamera = true, canMakePictures = true, canResearch = true, canReadAloud = true)
+    fun `the menu opens with a few rows and keeps the rest behind More, in order`() {
         assertEquals(
             listOf(
-                listOf(AttachmentChoiceKind.CAMERA, AttachmentChoiceKind.PHOTO_LIBRARY, AttachmentChoiceKind.FILE),
-                listOf(AttachmentChoiceKind.PICTURE_MODE, AttachmentChoiceKind.SCHEDULE_TASK, AttachmentChoiceKind.NEW_PROJECT),
-                listOf(AttachmentChoiceKind.RESEARCH, AttachmentChoiceKind.READ_ALOUD),
+                listOf(AttachmentChoiceKind.CAMERA, AttachmentChoiceKind.PHOTO_LIBRARY, AttachmentChoiceKind.FILE, AttachmentChoiceKind.NEW_PROJECT),
+                listOf(AttachmentChoiceKind.PICTURE_MODE),
             ),
-            groups,
+            attachmentMenuGroups(hasCamera = true, canMakePictures = true),
+        )
+        assertEquals(
+            listOf(AttachmentChoiceKind.SCHEDULE_TASK, AttachmentChoiceKind.RESEARCH, AttachmentChoiceKind.READ_ALOUD),
+            attachmentMenuMore(canResearch = true, canReadAloud = true),
         )
     }
 
     @Test
     fun `the menu leaves out what cannot be had, and a group left empty`() {
-        val groups = attachmentMenuGroups(hasCamera = false, canMakePictures = false, canResearch = false, canReadAloud = false)
         assertEquals(
-            listOf(
-                listOf(AttachmentChoiceKind.PHOTO_LIBRARY, AttachmentChoiceKind.FILE),
-                listOf(AttachmentChoiceKind.SCHEDULE_TASK, AttachmentChoiceKind.NEW_PROJECT),
-            ),
-            groups,
+            listOf(listOf(AttachmentChoiceKind.PHOTO_LIBRARY, AttachmentChoiceKind.FILE, AttachmentChoiceKind.NEW_PROJECT)),
+            attachmentMenuGroups(hasCamera = false, canMakePictures = false),
         )
-        val onlySpeech = attachmentMenuGroups(hasCamera = false, canMakePictures = false, canResearch = false, canReadAloud = true)
-        assertEquals(listOf(AttachmentChoiceKind.READ_ALOUD), onlySpeech.last())
+        assertEquals(listOf(AttachmentChoiceKind.SCHEDULE_TASK), attachmentMenuMore(canResearch = false, canReadAloud = false))
+        assertEquals(AttachmentChoiceKind.READ_ALOUD, attachmentMenuMore(canResearch = false, canReadAloud = true).last())
     }
 }

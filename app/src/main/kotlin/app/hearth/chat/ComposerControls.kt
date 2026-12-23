@@ -177,12 +177,8 @@ internal fun AttachMenu(
     }
 
     val configuration = AttachmentMenuConfiguration(
-        groups = attachmentMenuGroups(
-            hasCamera = hasCamera,
-            canMakePictures = canMakePictures,
-            canResearch = isResearching != null,
-            canReadAloud = isReadingAloud != null,
-        ),
+        groups = attachmentMenuGroups(hasCamera = hasCamera, canMakePictures = canMakePictures),
+        more = attachmentMenuMore(canResearch = isResearching != null, canReadAloud = isReadingAloud != null),
         // Photos can be chosen only where they can be used: by a model that can look at them, or by the picture server.
         isEnabled = { it.isAvailable(canSee) },
         isOn = { it.isOn(isResearching == true, isPictureMode, isReadingAloud == true) },

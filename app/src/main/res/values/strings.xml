@@ -311,6 +311,7 @@
     <string name="composer_choose_file">Add files</string>
     <string name="composer_take_photo">Camera</string>
     <string name="composer_schedule_task">Schedule a task</string>
+    <string name="composer_more">More</string>
     <string name="composer_photo_library">Photo library</string>
     <string name="composer_remove_file">Remove file %1$s</string>
     <string name="composer_remove_photo">Remove photo</string>

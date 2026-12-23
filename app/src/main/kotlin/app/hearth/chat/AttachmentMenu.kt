@@ -3,12 +3,15 @@ package app.hearth.chat
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Schedule
@@ -19,6 +22,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -68,39 +76,49 @@ private val AttachmentChoiceKind.isSwitch: Boolean
     get() = this == AttachmentChoiceKind.RESEARCH || this == AttachmentChoiceKind.READ_ALOUD
 
 /**
- * What the menu offers and how each choice stands: the groups of rows, each in the order it is offered, whether a
- * choice can be made, and whether a switch, or a row such as picture mode, is on.
+ * What the menu offers and how each choice stands: the groups of rows it opens with, the rows that More leads to,
+ * each in the order it is offered, whether a choice can be made, and whether a switch, or a row such as picture
+ * mode, is on.
  */
 internal class AttachmentMenuConfiguration(
     val groups: List<List<AttachmentChoiceKind>>,
+    val more: List<AttachmentChoiceKind>,
     val isEnabled: (AttachmentChoiceKind) -> Boolean,
     val isOn: (AttachmentChoiceKind) -> Boolean,
 )
 
 /**
- * The groups of the plus button's menu, in the order they are offered: the things to add, the things to make, and
- * the switches. A choice the phone or the servers cannot honour is left out, and a group left with nothing is too.
+ * The groups the plus button's menu opens with, in the order they are offered: the things to add and the project
+ * they may belong to, then a picture to make. They are few, so that the menu stands clear of the keyboard. A choice
+ * the phone or the servers cannot honour is left out, and a group left with nothing is too.
  */
-internal fun attachmentMenuGroups(
-    hasCamera: Boolean,
-    canMakePictures: Boolean,
-    canResearch: Boolean,
-    canReadAloud: Boolean,
-): List<List<AttachmentChoiceKind>> = listOf(
-    listOfNotNull(AttachmentChoiceKind.CAMERA.takeIf { hasCamera }, AttachmentChoiceKind.PHOTO_LIBRARY, AttachmentChoiceKind.FILE),
-    // A task is offered whether or not sync is on: without it, the tasks page says why none can be added.
-    listOfNotNull(AttachmentChoiceKind.PICTURE_MODE.takeIf { canMakePictures }, AttachmentChoiceKind.SCHEDULE_TASK, AttachmentChoiceKind.NEW_PROJECT),
-    // What the next message asks for, and how replies are given.
-    listOfNotNull(AttachmentChoiceKind.RESEARCH.takeIf { canResearch }, AttachmentChoiceKind.READ_ALOUD.takeIf { canReadAloud }),
+internal fun attachmentMenuGroups(hasCamera: Boolean, canMakePictures: Boolean): List<List<AttachmentChoiceKind>> = listOf(
+    listOfNotNull(
+        AttachmentChoiceKind.CAMERA.takeIf { hasCamera },
+        AttachmentChoiceKind.PHOTO_LIBRARY,
+        AttachmentChoiceKind.FILE,
+        AttachmentChoiceKind.NEW_PROJECT,
+    ),
+    listOfNotNull(AttachmentChoiceKind.PICTURE_MODE.takeIf { canMakePictures }),
 ).filter { it.isNotEmpty() }
 
 /**
- * What the plus button opens: a small menu over the composer, its groups parted by a line. It is placed inside the
- * box that holds the plus button, which is what it opens from; with the keyboard up there is no room beneath the
- * composer, so it opens upwards.
+ * What More leads to: a task to schedule, then what the next message asks for and how replies are given. A task is
+ * offered whether or not sync is on: without it, the tasks page says why none can be added.
+ */
+internal fun attachmentMenuMore(canResearch: Boolean, canReadAloud: Boolean): List<AttachmentChoiceKind> = listOfNotNull(
+    AttachmentChoiceKind.SCHEDULE_TASK,
+    AttachmentChoiceKind.RESEARCH.takeIf { canResearch },
+    AttachmentChoiceKind.READ_ALOUD.takeIf { canReadAloud },
+)
+
+/**
+ * What the plus button opens: a small menu over the composer, its groups parted by a line, and a last row, More, that
+ * leads to the rest. It is placed inside the box that holds the plus button, which is what it opens from; with the
+ * keyboard up there is no room beneath the composer, so it opens upwards.
  *
- * Every row closes the menu ([onDismiss]) and then acts ([onChoose]), so a picker is never opened under a menu. A row
- * that is on, a switch or picture mode, has a tick at its end.
+ * Every choice closes the menu ([onDismiss]) and then acts ([onChoose]), so a picker is never opened under a menu. A
+ * row that is on, a switch or picture mode, has a tick at its end.
  */
 @Composable
 internal fun AttachmentMenu(
@@ -109,6 +127,15 @@ internal fun AttachmentMenu(
     onChoose: (AttachmentChoiceKind) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var isMoreShown by remember { mutableStateOf(false) }
+    // Opened again, the menu begins with its first rows.
+    LaunchedEffect(isOpen) { if (isOpen) isMoreShown = false }
+    val row: @Composable (AttachmentChoiceKind) -> Unit = { choice ->
+        AttachmentMenuRow(choice, configuration.isEnabled(choice), configuration.isOn(choice)) {
+            onDismiss()
+            onChoose(choice)
+        }
+    }
     // Rounded as the composer it rests on is, on the card's own colour, and wide enough to read as a menu and not a list.
     DropdownMenu(
         expanded = isOpen,
@@ -117,16 +144,37 @@ internal fun AttachmentMenu(
         shape = HearthTheme.shapes.composer,
         containerColor = HearthTheme.colors.card,
     ) {
-        configuration.groups.forEachIndexed { index, group ->
-            if (index > 0) HorizontalDivider(color = HearthTheme.colors.line)
-            group.forEach { choice ->
-                AttachmentMenuRow(choice, configuration.isEnabled(choice), configuration.isOn(choice)) {
-                    onDismiss()
-                    onChoose(choice)
-                }
+        if (isMoreShown) {
+            MoreRow(Icons.AutoMirrored.Outlined.ArrowBack, isOpening = false) { isMoreShown = false }
+            HorizontalDivider(color = HearthTheme.colors.line)
+            configuration.more.forEach { row(it) }
+        } else {
+            configuration.groups.forEachIndexed { index, group ->
+                if (index > 0) HorizontalDivider(color = HearthTheme.colors.line)
+                group.forEach { row(it) }
             }
+            // With no picture to make, More is a group by itself.
+            if (configuration.groups.size == 1) HorizontalDivider(color = HearthTheme.colors.line)
+            MoreRow(Icons.Outlined.MoreHoriz, isOpening = true) { isMoreShown = true }
         }
     }
+}
+
+/** The row that leads to the rest of the menu, with a chevron at its end, or back from it. */
+@Composable
+private fun MoreRow(icon: ImageVector, isOpening: Boolean, onClick: () -> Unit) {
+    val iconSize = Modifier.size(HearthTheme.sizes.iconM)
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.composer_more)) },
+        onClick = onClick,
+        leadingIcon = { Icon(icon, contentDescription = null, modifier = iconSize) },
+        trailingIcon = if (isOpening) ({ Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, modifier = iconSize) }) else null,
+        colors = MenuDefaults.itemColors(
+            textColor = HearthTheme.colors.ink,
+            leadingIconColor = HearthTheme.colors.ink,
+            trailingIconColor = HearthTheme.colors.mute,
+        ),
+    )
 }
 
 /**

@@ -237,7 +237,7 @@ Research answers one question with a report written from pages the app searched 
 any other: it runs with the chat's selected model, streams into a reply, and is saved in the conversation. It
 mirrors the iPhone app step for step, with the same bounds, prompts and wording.
 
-- **Switched on, or chosen as the effort.** Research is a switch in the + menu, the first of its switches, and
+- **Switched on, or chosen as the effort.** Research is a switch in the + menu, under More, and
   again the last entry of the model sheet's Effort menu: "Deep research", with a line on what it does, under the
   thinking levels. Both are shown only where there is a search address, and both are the one flag
   (`isResearchMode`), so a change made in either place shows in the other. `EffortChoiceKind` is what the next
