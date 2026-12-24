@@ -82,6 +82,9 @@ internal class VoiceFixture(scope: CoroutineScope) {
     /** What the model answers each turn with. */
     var reply = "It is a mug."
 
+    /** Whether the chat fails each turn, as when the server has gone away. */
+    var isTurnFailing = false
+
     /** Every turn the chat was sent, and every sentence the voice was asked to say. */
     val turns = mutableListOf<Turn>()
     val spoken = mutableListOf<String>()
@@ -115,7 +118,8 @@ internal class VoiceFixture(scope: CoroutineScope) {
             prepareFrame = { prepareFrame(it) },
             runTurn = { words, frame, onDelta ->
                 turns += Turn(words, frame)
-                onDelta(reply)
+                if (!isTurnFailing) onDelta(reply)
+                !isTurnFailing
             },
             stopTurn = {},
         ),

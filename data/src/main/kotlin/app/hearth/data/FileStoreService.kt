@@ -3,13 +3,33 @@ package app.hearth.data
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Keeps named pieces of text as files in one directory. */
 class FileStoreService(private val directory: File) {
 
+    /**
+     * Held for each write and removal, and taken before the work moves to another thread, so that they land in the
+     * order they were asked for. Two saves of one name would otherwise share its temporary file, and the earlier
+     * could be the one left on disk.
+     */
+    private val writes = Mutex()
+
     /** Writes the text under the name, replacing whatever was there. */
-    suspend fun save(text: String, name: String) = withContext(Dispatchers.IO) {
+    suspend fun save(text: String, name: String) = writes.withLock { write(text, name) }
+
+    /**
+     * Writes under the name the text that [encode] gives, replacing whatever was there. The text is made off the
+     * caller's thread, and only once this save's turn has come: its place among the writes and removals is taken
+     * when it is asked for, so a save that takes long to encode is still not overtaken by one asked for after it.
+     */
+    suspend fun saveEncoded(name: String, encode: () -> String) = writes.withLock {
+        write(withContext(Dispatchers.Default) { encode() }, name)
+    }
+
+    private suspend fun write(text: String, name: String) = withContext(Dispatchers.IO) {
         directory.mkdirs()
         // Written beside the target and moved into place, so a crash never leaves half a file.
         val temporary = File(directory, "$name.tmp")
@@ -21,13 +41,15 @@ class FileStoreService(private val directory: File) {
     }
 
     /** Writes the bytes under the name, replacing whatever was there. */
-    suspend fun saveBytes(bytes: ByteArray, name: String) = withContext(Dispatchers.IO) {
-        directory.mkdirs()
-        val temporary = File(directory, "$name.tmp")
-        temporary.writeBytes(bytes)
-        if (!temporary.renameTo(File(directory, name))) {
-            File(directory, name).writeBytes(bytes)
-            temporary.delete()
+    suspend fun saveBytes(bytes: ByteArray, name: String) = writes.withLock {
+        withContext(Dispatchers.IO) {
+            directory.mkdirs()
+            val temporary = File(directory, "$name.tmp")
+            temporary.writeBytes(bytes)
+            if (!temporary.renameTo(File(directory, name))) {
+                File(directory, name).writeBytes(bytes)
+                temporary.delete()
+            }
         }
     }
 
@@ -59,9 +81,11 @@ class FileStoreService(private val directory: File) {
     }
 
     /** Removes the file of that name; nothing happens if there is none. */
-    suspend fun delete(name: String) = withContext(Dispatchers.IO) {
-        File(directory, name).delete()
-        Unit
+    suspend fun delete(name: String) = writes.withLock {
+        withContext(Dispatchers.IO) {
+            File(directory, name).delete()
+            Unit
+        }
     }
 
     /**

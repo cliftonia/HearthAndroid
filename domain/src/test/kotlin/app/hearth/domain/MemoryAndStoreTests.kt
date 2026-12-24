@@ -200,6 +200,37 @@ class StoreTests {
     }
 
     @Test
+    fun `settings on a real disk are replaced whole, with nothing left beside them`() = runTest {
+        val directory = Files.createTempDirectory("hearth").toFile()
+        try {
+            val settings = SettingsDataProvider.live(directory)
+            assertNull(settings.load())
+            settings.save("first")
+            // What a save cut short would leave behind is never read as the settings, and the next save replaces it.
+            File(directory, "settings.json.tmp").writeText("fir")
+            assertEquals("first", settings.load())
+            settings.save("second")
+            assertEquals("second", settings.load())
+            assertEquals(listOf("settings.json"), directory.list().orEmpty().toList())
+            settings.clear()
+            assertNull(settings.load())
+
+            val sync = SyncStoreProvider.live(directory, readToken = { null }, writeToken = {})
+            assertNull(sync.loadSettings())
+            sync.saveSettings("one")
+            sync.saveSettings("two")
+            sync.saveJournal("journal")
+            assertEquals("two", sync.loadSettings())
+            assertEquals(listOf("journal.json", "settings.json"), File(directory, "Sync").list().orEmpty().sorted())
+            sync.saveSettings(null)
+            assertNull(sync.loadSettings())
+            assertEquals("journal", sync.loadJournal())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `settings survive a round trip and bad data falls back`() = runTest {
         var stored: String? = null
         val provider = SettingsDataProvider(load = { stored }, save = { stored = it })

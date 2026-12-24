@@ -14,6 +14,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 
 // Reading items from the stores, applying received ones to them, and pushing what changed here.
 
@@ -36,7 +39,10 @@ internal suspend fun SyncInteractor.push(url: String, token: String?): Int {
             continue
         }
         val change = change(entry) ?: continue
-        when (val result = provider.put(url, token, entry.key, change)) {
+        stopIfHubChanged(url)
+        val result = provider.put(url, token, entry.key, change)
+        stopIfHubChanged(url)
+        when (result) {
             is SyncPutResultDto.Accepted -> stores.sync.updateJournal { journal ->
                 journal.copy(
                     seen = journal.seen + (entry.key to entry.stamp),
@@ -136,6 +142,7 @@ internal suspend fun SyncInteractor.carryOut(decision: SyncPlanner.PullDecision,
     return when (decision) {
         SyncPlanner.PullDecision.LATER -> null
         SyncPlanner.PullDecision.KEEP_LOCAL -> {
+            keepRun(envelope, key)
             stores.sync.updateJournal { it.copy(seen = it.seen + (key to stamp)) }
             null
         }
@@ -154,6 +161,21 @@ internal suspend fun SyncInteractor.carryOut(decision: SyncPlanner.PullDecision,
         }
         SyncPlanner.PullDecision.APPLY -> if (apply(envelope, key)) key else null
     }
+}
+
+/**
+ * Takes the hub's note of a run from a received task whose local copy is being kept over it. Only the hub writes
+ * `lastRunAt` and `lastRunFailed`, and it decides from them whether a task is due: a task changed here before that
+ * note was pulled would otherwise be sent back with the old one, and the hub would run it a second time. The note is
+ * written into the local copy as it stands, stamp and all, so the change made here is still the one sent.
+ */
+private suspend fun SyncInteractor.keepRun(envelope: SyncEnvelopeDto, key: SyncItemKey) {
+    if (key.kind != SyncItemKind.TASK || envelope.deleted) return
+    val task = stores.tasks.task(TaskId(key.id)) ?: return
+    val ranAt = (envelope.body?.get("lastRunAt") as? JsonPrimitive)?.doubleOrNull ?: return
+    if (task.lastRunAt != null && task.lastRunAt >= ranAt) return
+    val hasFailed = (envelope.body?.get("lastRunFailed") as? JsonPrimitive)?.booleanOrNull ?: false
+    stores.tasks.applyRemote(task.copy(lastRunAt = ranAt, lastRunFailed = hasFailed))
 }
 
 /** The key of a received item; `null` for a kind this app does not sync, or an identifier that is not a lowercase UUID. */
@@ -192,6 +214,10 @@ private suspend fun SyncInteractor.apply(envelope: SyncEnvelopeDto, key: SyncIte
         log("A received ${key.kind.wireName} could not be read: ${failure.javaClass.simpleName}")
         return false
     }
+    // Reading took time, and the copy held here may have been changed, deleted or begun to be written meanwhile:
+    // it is weighed once more, and whatever is now to be done instead is done in place of replacing it.
+    val decision = decide(envelope)
+    if (decision != SyncPlanner.PullDecision.APPLY) return carryOut(decision, envelope) != null
     when (received) {
         is ReceivedItem.Chat -> stores.conversations.applyRemote(received.conversation)
         is ReceivedItem.Folder -> stores.projects.applyRemote(received.project)

@@ -9,6 +9,7 @@ import app.hearth.data.SyncHealthDto
 import app.hearth.data.SyncPutDto
 import app.hearth.data.SyncPutResultDto
 import app.hearth.data.SyncWire
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -92,7 +93,12 @@ class FakeHub {
 }
 
 /** One device: its stores kept in memory, its sync journal, a clock that only moves when told, and the interactor. */
-class SyncDevice(hub: FakeHub, var now: Long = 1_000_000) {
+class SyncDevice(
+    hub: FakeHub,
+    var now: Long = 1_000_000,
+    /** Where bodies are built and read; a test gives its own to do something while one is read. */
+    background: CoroutineContext = EmptyCoroutineContext,
+) {
     val conversationFiles = mutableMapOf<ConversationId, Conversation>()
     val projectFiles = mutableMapOf<ProjectId, Project>()
     var memoryFile = listOf<Memory>()
@@ -163,7 +169,7 @@ class SyncDevice(hub: FakeHub, var now: Long = 1_000_000) {
             isBusy = { it in busy },
             didApplyRemote = { appliedRemotely += it },
             didReceiveTaskChats = { receivedTaskChats += it },
-            background = EmptyCoroutineContext,
+            background = background,
         )
         val record: suspend (SyncLocalChange) -> Unit = { change ->
             reported += change

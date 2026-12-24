@@ -85,6 +85,12 @@ internal class ChatPresenterFixture(
     var reply: List<ChatDelta> = listOf(ChatDelta.Text("Paris is the capital of France."))
     val requests = mutableListOf<ChatRequest>()
 
+    /** What the reply waits for once its pieces have come; the default ends it at once. */
+    var replyEnd: suspend () -> Unit = {}
+
+    /** Whether the settings cannot be written, as when the disk is full. */
+    var isSettingsSaveFailing = false
+
     /** Whether the server fails to list its models, as when it has gone away. */
     var isModelListFailing = false
 
@@ -119,7 +125,7 @@ internal class ChatPresenterFixture(
     private var heard = Channel<DictationUpdate>(Channel.UNLIMITED)
     val level = MutableStateFlow(0.0)
 
-    val settingsStore = SettingsStore(settings, SettingsDataProvider(load = { null }, save = {}))
+    val settingsStore = SettingsStore(settings, SettingsDataProvider(load = { null }, save = { if (isSettingsSaveFailing) throw IOException("The disk is full") }))
     /** The chats taken off the disk, and what sync was told of. */
     val deletedIds = mutableListOf<ConversationId>()
     val syncChanges = mutableListOf<SyncLocalChange>()
@@ -144,6 +150,7 @@ internal class ChatPresenterFixture(
             flow {
                 if (deltas.isEmpty()) throw IOException("The server went away")
                 deltas.forEach { emit(it) }
+                replyEnd()
             }
         },
         complete = { _, _ -> title() },
@@ -238,6 +245,12 @@ internal class ChatPresenterFixture(
     /** The recogniser hears this much so far. */
     fun hear(text: String) {
         heard.trySend(DictationUpdate(text, isFinal = false))
+    }
+
+    /** The speaker pauses: the recogniser hands over the utterance and ends its flow, with nobody having asked it to stop. */
+    fun pause(text: String) {
+        heard.trySend(DictationUpdate(text, isFinal = true))
+        heard.close()
     }
 
     /** What the recogniser's flow is, for a test that wants to know nothing is still collecting it. */

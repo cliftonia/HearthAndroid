@@ -7,8 +7,8 @@ import app.hearth.domain.VoiceCameraControlKind
 /** Where a voice conversation has got to. */
 enum class VoiceStateKind { LISTENING, THINKING, SPEAKING, MUTED, UNAVAILABLE }
 
-/** Why a voice conversation cannot go on, for the view to put into words. */
-enum class VoiceFailureKind { PERMISSION_DENIED, DICTATION_UNAVAILABLE, SPEECH_FAILED }
+/** What went wrong in a voice conversation, for the view to put into words. Not every one of them ends it. */
+enum class VoiceFailureKind { PERMISSION_DENIED, DICTATION_UNAVAILABLE, SPEECH_FAILED, REPLY_FAILED }
 
 /** Everything the voice screen shows. */
 data class VoiceViewModel(

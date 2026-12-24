@@ -3,6 +3,8 @@ package app.hearth.domain
 import app.hearth.data.FileStoreService
 import app.hearth.data.hearthJson
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.jsonArray
@@ -33,17 +35,19 @@ class MemoryDataProvider(
                 load = {
                     val text = store.load(FILE_NAME)
                     try {
-                        val memories = text?.let { hearthJson.decodeFromString(serializer, it) }.orEmpty()
+                        val (memories, isMissingSyncId) = withContext(Dispatchers.Default) {
+                            text?.let { hearthJson.decodeFromString(serializer, it) }.orEmpty() to (text != null && lacksSyncId(text))
+                        }
                         // Memories saved before sync were each just given a new `syncId`; it is written back at once,
                         // so that the next launch reads the same one.
-                        if (text != null && lacksSyncId(text)) store.save(hearthJson.encodeToString(serializer, memories), FILE_NAME)
+                        if (isMissingSyncId) store.saveEncoded(FILE_NAME) { hearthJson.encodeToString(serializer, memories) }
                         memories
                     } catch (failure: SerializationException) {
                         store.setAside(FILE_NAME)
                         emptyList()
                     }
                 },
-                save = { memories -> store.save(hearthJson.encodeToString(serializer, memories), FILE_NAME) },
+                save = { memories -> store.saveEncoded(FILE_NAME) { hearthJson.encodeToString(serializer, memories) } },
             )
         }
     }

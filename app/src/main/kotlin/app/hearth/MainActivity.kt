@@ -154,42 +154,41 @@ class MainActivity : FragmentActivity() {
     }
 
     /**
-     * Does what the app was opened for: a voice conversation or a fresh chat from a shortcut or a widget, or
-     * taking in what another app shared. It waits for the saved settings, which say whether voice has a server.
+     * Does what the app was opened for: a voice conversation or a fresh chat from a shortcut or a widget, opening
+     * the chat a notification was about, or taking in what another app shared. It waits for the saved settings,
+     * which say whether voice has a server.
+     *
+     * An intent is acted on once. One brought back from the recent apps list is one already followed, so it is
+     * left alone, as is the one a window made again after turning the phone round still holds.
      */
-    private fun handle(intent: Intent?) = coordinator.whenReady {
-        if (showcaseRequested(intent)) {
-            startShowcase(application as HearthApplication)
-            return@whenReady
-        }
-        when (intent?.action) {
-            ACTION_VOICE -> {
-                // The launcher is told the shortcut was used, so that it may offer it where it will be wanted.
-                ShortcutManagerCompat.reportShortcutUsed(this, VOICE_SHORTCUT_ID)
-                coordinator.startVoice(isFromOutside = true)
+    private fun handle(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        coordinator.whenReady {
+            if (showcaseRequested(intent)) {
+                startShowcase(application as HearthApplication)
+                return@whenReady
             }
-            ACTION_NEW_CHAT -> coordinator.startNewChat()
-            ACTION_OPEN_CHAT -> openNotifiedChat(intent)
-            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> receiveShare(intent)
+            when (intent.action) {
+                ACTION_VOICE -> {
+                    // The launcher is told the shortcut was used, so that it may offer it where it will be wanted.
+                    ShortcutManagerCompat.reportShortcutUsed(this, VOICE_SHORTCUT_ID)
+                    coordinator.startVoice(isFromOutside = true)
+                }
+                ACTION_NEW_CHAT -> coordinator.startNewChat()
+                ACTION_OPEN_CHAT -> openNotifiedChat(intent)
+                Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> receiveShare(intent)
+            }
         }
     }
 
-    /**
-     * Opens the chat a tapped notification was about. An intent brought back from the recent apps list is one
-     * already followed, so it is left alone.
-     */
+    /** Opens the chat a tapped notification was about. */
     private fun openNotifiedChat(intent: Intent) {
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val id = intent.getStringExtra(EXTRA_CONVERSATION_ID)?.takeIf { it.isNotEmpty() } ?: return
         coordinator.openConversation(ConversationId(id))
     }
 
-    /**
-     * Hands what was shared to the chat. An intent brought back from the recent apps list is one already taken
-     * in, so it is left alone.
-     */
+    /** Hands what was shared to the chat. */
     private fun receiveShare(intent: Intent) {
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
         val streams = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
             IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()

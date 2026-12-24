@@ -36,7 +36,8 @@ class ReplyNoticeWords(
 /**
  * Tells the user that a reply or a picture has just finished: with one haptic while the app is in front of them,
  * and with a notification, when they have asked for them, while it is not. Nothing is played while a reply is
- * still being written, and a turn that failed or came to nothing is not announced at all.
+ * still being written, and a turn that failed or came to nothing is not announced at all. While the app lock is
+ * on, the notification says only that a reply is ready.
  */
 internal suspend fun ChatPresenter.announceReplyFinished(replyId: MessageId) {
     val current = state.value
@@ -49,8 +50,10 @@ internal suspend fun ChatPresenter.announceReplyFinished(replyId: MessageId) {
         dependencies.haptic(if (reply.isPicture) HapticKind.SUCCESS else HapticKind.SOFT)
         return
     }
-    val isEnabled = dependencies.settingsStore.settings.value.isReplyNotificationsEnabled
-    val notice = ReplyNotificationPlanner().notice(reply, conversation, isEnabled, isOnScreen) ?: return
+    val settings = dependencies.settingsStore.settings.value
+    val planned = ReplyNotificationPlanner().notice(reply, conversation, settings.isReplyNotificationsEnabled, isOnScreen) ?: return
+    // With the app lock on, a notification gives away no more than a private chat's does: anyone may see the phone.
+    val notice = if (settings.isLockEnabled) ReplyNoticeKind.Discreet else planned
     try {
         dependencies.notifications.post(notification(notice, conversation.id, dependencies.noticeWords))
     } catch (failure: CancellationException) {

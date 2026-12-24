@@ -157,23 +157,58 @@ class ChatHoldToTalkTests {
     }
 
     @Test
-    fun `a recogniser that stops by itself with the finger still down leaves its words and goes back to rest`() = runTest {
+    fun `a recogniser that ends at each pause is set listening again while the finger is down, and everything heard is kept`() = runTest {
         val fixture = ChatPresenterFixture(this)
         val subject = fixture.subject
 
         subject.holdToTalkBeganAction(granted)
         runCurrent()
-        fixture.hear("One sentence")
         // The phone's recogniser takes one utterance at a time and ends when the speaker pauses.
-        fixture.subject.dependencies.dictation.stop()
+        fixture.pause("One sentence")
+        runCurrent()
+        assertTrue(subject.viewModel.value.holdToTalk.isRecording)
+        assertEquals("", subject.viewModel.value.draft)
+        fixture.pause("and another")
+        runCurrent()
+        assertTrue(subject.viewModel.value.holdToTalk.isRecording)
+        fixture.hear("and a third")
+        runCurrent()
+        assertEquals(3, fixture.listenCount)
+
+        subject.holdToTalkEndedAction()
         runCurrent()
 
+        assertEquals("One sentence and another and a third", subject.viewModel.value.draft)
+        assertEquals(1, subject.viewModel.value.dictatedDraftCount)
+        assertEquals(HoldToTalk(), subject.viewModel.value.holdToTalk)
+        assertFalse(subject.viewModel.value.isDictating)
+        assertEquals(1, fixture.stopCount)
+        assertFalse(fixture.isListening)
+    }
+
+    @Test
+    fun `a recogniser that keeps ending at once with nothing heard is given up on, and what was heard is kept`() = runTest {
+        val fixture = ChatPresenterFixture(this)
+        val subject = fixture.subject
+
+        subject.holdToTalkBeganAction(granted)
+        runCurrent()
+        fixture.pause("One sentence")
+        runCurrent()
+        repeat(HOLD_TO_TALK_FAILED_LISTENS_LIMIT) {
+            fixture.pause("")
+            runCurrent()
+        }
+
+        assertEquals(1 + HOLD_TO_TALK_FAILED_LISTENS_LIMIT, fixture.listenCount)
+        assertFalse(fixture.isListening)
         assertEquals("One sentence", subject.viewModel.value.draft)
         assertEquals(HoldToTalk(), subject.viewModel.value.holdToTalk)
+        assertNull(subject.viewModel.value.error)
         // The finger lifting afterwards finds nothing held.
         subject.holdToTalkEndedAction()
         runCurrent()
-        assertEquals(1, fixture.stopCount)
+        assertEquals(0, fixture.stopCount)
     }
 
     @Test

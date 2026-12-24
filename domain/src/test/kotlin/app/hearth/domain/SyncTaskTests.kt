@@ -62,6 +62,36 @@ class SyncTaskTests {
     }
 
     @Test
+    fun `a task changed here before the hub's note of a run was pulled is sent with that note, not over it`() = runTest {
+        val hub = FakeHub()
+        val tablet = SyncDevice(hub, now = 1_000_000)
+        val phone = SyncDevice(hub, now = 2_000_000)
+        tablet.tasks.save(weekly)
+        tablet.syncNow()
+        phone.syncNow()
+
+        // The hub runs the task; the phone, which has not heard, changes it afterwards.
+        hub.recordRun(weekly, atSeconds = 1_794_864_605.0, failed = true)
+        phone.tasks.save(assertNotNull(phone.tasks.task(weekly.id)).copy(title = "Weekend forecast"))
+        phone.syncNow()
+
+        // The phone's change wins, and carries the run the hub noted: sent without it, the task would run again.
+        val held = SyncWire.fromJson(TaskBodyDto.serializer(), checkNotNull(hub.envelope(SyncItemKind.TASK, weekly.id.raw)?.body))
+        assertEquals("Weekend forecast", held.title)
+        assertEquals(1_794_864_605.0, held.lastRunAt)
+        assertEquals(true, held.lastRunFailed)
+        assertEquals(TaskRunKind.Failed(1_794_864_605_000), phone.tasks.task(weekly.id)?.lastRun)
+        tablet.syncNow()
+        assertEquals(phone.tasks.task(weekly.id), tablet.tasks.task(weekly.id))
+
+        // A later run noted here is not put back by an older one kept on the hub.
+        val earlier = checkNotNull(hub.envelope(SyncItemKind.TASK, weekly.id.raw))
+        phone.tasks.applyRemote(assertNotNull(phone.tasks.task(weekly.id)).copy(lastRunAt = 1_794_900_000.0, lastRunFailed = false, updatedAt = earlier.updatedAt + 5))
+        phone.syncNow()
+        assertEquals(1_794_900_000.0, phone.tasks.task(weekly.id)?.lastRunAt)
+    }
+
+    @Test
     fun `turning a task off or deleting it here reaches the hub, and a deletion there deletes here`() = runTest {
         val hub = FakeHub()
         val tablet = SyncDevice(hub, now = 1_000_000)

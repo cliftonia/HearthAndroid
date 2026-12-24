@@ -106,6 +106,7 @@ fun VoiceScreen(presenter: VoicePresenter, camera: DeviceCamera, cameraLeave: Ca
         VoiceFailureKind.PERMISSION_DENIED -> stringResource(R.string.voice_permission_denied)
         VoiceFailureKind.DICTATION_UNAVAILABLE -> stringResource(R.string.error_dictation_unavailable)
         VoiceFailureKind.SPEECH_FAILED -> stringResource(R.string.error_speech_failed)
+        VoiceFailureKind.REPLY_FAILED -> stringResource(R.string.voice_reply_failed)
         null -> viewModel.caption.ifEmpty {
             when (viewModel.state) {
                 VoiceStateKind.LISTENING -> stringResource(R.string.voice_hint)

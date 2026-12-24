@@ -3,10 +3,14 @@ package app.hearth.domain
 import app.hearth.data.HttpError
 import java.io.IOException
 import java.util.UUID
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -216,6 +220,62 @@ class SyncInteractorTests {
         assertEquals("Renamed here", device.conversations.conversation(chat.id)?.title)
         assertEquals("Renamed here", SyncSamples.conversation(hub.envelope(SyncItemKind.CONVERSATION, chat.id.raw)).title)
         assertNotNull(device.conversations.conversation(arriving.id))
+    }
+
+    @Test
+    fun `a hub changed while a sync runs stops the run, and nothing is counted as held by the new hub`() = runTest {
+        val hub = FakeHub()
+        val device = SyncDevice(hub)
+        device.conversations.save(SyncSamples.conversation("One"))
+        device.conversations.save(SyncSamples.conversation("Two"))
+        val arriving = SyncSamples.conversation("Arriving")
+        hub.seed(SyncItemKey.conversation(arriving.id), at = 1_400_000, body = SyncSamples.body(arriving))
+        // The address is changed while the pull writes what it received, before anything is pushed.
+        device.onConversationSaved = { saved ->
+            if (saved.id == arriving.id) device.sync.update(SyncSettings("https://other.example", isEnabled = true))
+        }
+
+        assertFailsWith<kotlinx.coroutines.CancellationException> { device.syncNow() }
+
+        assertTrue(hub.puts.isEmpty())
+        assertTrue(device.sync.journal.seen.isEmpty())
+        assertEquals(null, device.sync.journal.hubId)
+
+        device.onConversationSaved = null
+        val other = FakeHub().also { it.hubId = "hub-two" }
+        device.hub = other
+        device.syncNow()
+
+        assertEquals(3, other.all.size)
+    }
+
+    @Test
+    fun `a chat renamed here while its received copy was read is not overwritten`() = runTest {
+        val hub = FakeHub()
+        var whileReading: (suspend () -> Unit)? = null
+        // Stands in for the thread bodies are read on: what the test asks for happens, once, before the reading does.
+        val reading = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                whileReading?.also { whileReading = null }?.let { change -> runBlocking { change() } }
+                block.run()
+            }
+        }
+        val device = SyncDevice(hub, background = reading)
+        val chat = SyncSamples.conversation("Open")
+        device.conversations.save(chat)
+        device.syncNow()
+        hub.seed(SyncItemKey.conversation(chat.id), at = 1_500_000, body = SyncSamples.body(chat.copy(title = "Renamed elsewhere")))
+        // The rename is made here, later than the one on the hub, after that one was chosen and while it is read.
+        whileReading = {
+            device.now = 2_000_000
+            device.conversations.rename(chat.id, "Renamed here")
+        }
+
+        device.syncNow()
+
+        assertEquals("Renamed here", device.conversations.conversation(chat.id)?.title)
+        assertEquals("Renamed here", SyncSamples.conversation(hub.envelope(SyncItemKind.CONVERSATION, chat.id.raw)).title)
+        assertTrue(device.appliedRemotely.isEmpty())
     }
 
     @Test

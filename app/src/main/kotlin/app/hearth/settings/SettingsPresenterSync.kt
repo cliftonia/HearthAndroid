@@ -5,6 +5,7 @@ import app.hearth.domain.SyncFailureKind
 import app.hearth.domain.SyncHubCheck
 import app.hearth.domain.SyncSettings
 import app.hearth.domain.SyncStore
+import java.io.IOException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
@@ -158,7 +159,12 @@ private suspend fun SettingsPresenter.keepSyncSettings(isEnabled: Boolean): Bool
     if (settings == syncStore.settings.value) return false
     val isOtherHub = settings.hubUrl != syncStore.settings.value.hubUrl
     if (isOtherHub) syncCheckState.value = null
-    syncStore.update(settings)
+    try {
+        syncStore.update(settings)
+    } catch (failure: IOException) {
+        // The change stands while the app runs; only its keeping failed. Never the address itself.
+        Log.e(SettingsPresenter.TAG, "Saving the sync settings failed: ${failure.javaClass.simpleName}")
+    }
     return isOtherHub
 }
 

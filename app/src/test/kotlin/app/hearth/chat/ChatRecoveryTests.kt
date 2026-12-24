@@ -1,11 +1,13 @@
 package app.hearth.chat
 
+import app.hearth.domain.ChatDelta
 import app.hearth.domain.Conversation
 import app.hearth.domain.ImageCapabilities
 import app.hearth.domain.ImageModelKind
 import app.hearth.domain.Message
 import app.hearth.domain.MessageRole
 import app.hearth.domain.ServerSettings
+import app.hearth.domain.ThinkingLevel
 import app.hearth.shared.ErrorKind
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,8 +16,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -26,6 +31,7 @@ class ChatRecoveryTests {
     private val asked = Message(role = MessageRole.USER, text = "A fox in the snow")
     private val picture = Message(role = MessageRole.ASSISTANT, text = "Made in 9 s", images = listOf("the first fox"))
     private val foxes = Conversation(title = "Foxes", messages = listOf(asked, picture))
+    private val tides = Conversation(title = "Tides", messages = listOf(Message(role = MessageRole.USER, text = "When is high tide?"), Message(role = MessageRole.ASSISTANT, text = "At noon.")))
 
     private suspend fun opened(fixture: ChatPresenterFixture): ChatPresenter {
         fixture.load()
@@ -75,6 +81,210 @@ class ChatRecoveryTests {
         advanceUntilIdle()
 
         assertEquals(listOf(listOf(), listOf("the second fox")), subject.viewModel.value.conversation.messages.map { it.images })
+    }
+
+    @Test
+    fun `a chat left while its reply is still coming is saved with the message and what had come of the reply`() = runTest {
+        val fixture = ChatPresenterFixture(this, settings)
+        fixture.reply = listOf(ChatDelta.Text("Paris is"))
+        fixture.replyEnd = { awaitCancellation() }
+        fixture.load()
+        val subject = fixture.subject
+        subject.draftAction("Capital of France?")
+        subject.sendAction()
+        advanceUntilIdle()
+        assertTrue(subject.viewModel.value.isStreaming)
+        val left = subject.viewModel.value.conversation.id
+        assertNull(fixture.conversationStore.conversation(left))
+
+        subject.newChatAction()
+        advanceUntilIdle()
+
+        val saved = assertNotNull(fixture.conversationStore.conversation(left))
+        assertEquals(listOf("Capital of France?", "Paris is"), saved.messages.map { it.text })
+        assertEquals("Capital of France?", saved.title)
+        // The chat now open is told nothing of it.
+        val open = subject.viewModel.value
+        assertTrue(open.conversation.id != left && open.conversation.messages.isEmpty())
+        assertFalse(open.isStreaming)
+        assertNull(open.error)
+    }
+
+    @Test
+    fun `a chat deleted while its reply is still coming stays deleted`() = runTest {
+        val fixture = ChatPresenterFixture(this, settings)
+        fixture.reply = listOf(ChatDelta.Text("Paris is"))
+        fixture.replyEnd = { awaitCancellation() }
+        fixture.load()
+        val subject = fixture.subject
+        subject.draftAction("Capital of France?")
+        subject.sendAction()
+        advanceUntilIdle()
+        val deleted = subject.viewModel.value.conversation.id
+
+        subject.conversationDeleted(deleted)
+        advanceUntilIdle()
+
+        assertNull(fixture.conversationStore.conversation(deleted))
+    }
+
+    @Test
+    fun `a chat whose delete was undone still keeps a turn it is left in the middle of`() = runTest {
+        val fixture = ChatPresenterFixture(this, settings)
+        fixture.load()
+        val subject = fixture.subject
+        subject.draftAction("Capital of France?")
+        subject.sendAction()
+        advanceUntilIdle()
+        val chat = subject.viewModel.value.conversation.id
+        subject.deleteChatAction()
+        advanceUntilIdle()
+        fixture.undo.undoAction(assertNotNull(fixture.undo.held.value).serial)
+        advanceUntilIdle()
+        assertEquals(chat, subject.viewModel.value.conversation.id)
+
+        fixture.reply = listOf(ChatDelta.Text("Rome is"))
+        fixture.replyEnd = { awaitCancellation() }
+        subject.draftAction("And of Italy?")
+        subject.sendAction()
+        advanceUntilIdle()
+        subject.newChatAction()
+        advanceUntilIdle()
+
+        val saved = assertNotNull(fixture.conversationStore.conversation(chat))
+        assertEquals(listOf("And of Italy?", "Rome is"), saved.messages.takeLast(2).map { it.text })
+    }
+
+    @Test
+    fun `a chat left before any of its reply has come is saved with the message alone`() = runTest {
+        val fixture = ChatPresenterFixture(this, settings)
+        fixture.reply = listOf(ChatDelta.Text(""))
+        fixture.replyEnd = { awaitCancellation() }
+        fixture.load()
+        val subject = fixture.subject
+        subject.draftAction("Capital of France?")
+        subject.sendAction()
+        advanceUntilIdle()
+        val left = subject.viewModel.value.conversation.id
+
+        subject.newChatAction()
+        advanceUntilIdle()
+
+        assertEquals(listOf("Capital of France?"), fixture.conversationStore.conversation(left)?.messages?.map { it.text })
+    }
+
+    @Test
+    fun `a chat left while its picture is being made is saved with the message, and one asked again keeps the picture it had`() = runTest {
+        val fixture = ChatPresenterFixture(this, settings, stored = listOf(foxes))
+        fixture.pictureCapabilities = ImageCapabilities(models = listOf(ImageModelKind.Z_IMAGE_TURBO))
+        fixture.load()
+        val subject = fixture.subject
+        subject.togglePictureModeAction()
+        subject.draftAction("An owl at dusk")
+        subject.sendAction()
+        advanceUntilIdle()
+        assertTrue(subject.viewModel.value.isStreaming)
+        val left = subject.viewModel.value.conversation.id
+
+        subject.selectConversationAction(foxes.id)
+        advanceUntilIdle()
+        assertEquals(listOf("An owl at dusk"), fixture.conversationStore.conversation(left)?.messages?.map { it.text })
+
+        subject.regenerateAction()
+        advanceUntilIdle()
+        subject.newChatAction()
+        advanceUntilIdle()
+        assertEquals(listOf(asked, picture), fixture.conversationStore.conversation(foxes.id)?.messages)
+    }
+
+    @Test
+    fun `a chat left and opened again before its reply has wound up keeps the message and what had come of the reply`() = runTest {
+        val fixture = ChatPresenterFixture(this, settings, stored = listOf(tides))
+        fixture.reply = listOf(ChatDelta.Text("Paris is"))
+        fixture.replyEnd = { awaitCancellation() }
+        fixture.load()
+        val subject = fixture.subject
+        subject.selectConversationAction(tides.id)
+        subject.draftAction("Capital of France?")
+        subject.sendAction()
+        advanceUntilIdle()
+        assertTrue(subject.viewModel.value.isStreaming)
+
+        // Away and straight back, before the turn that was stopped has had its chance to write anything down.
+        subject.newChatAction()
+        subject.selectConversationAction(tides.id)
+        advanceUntilIdle()
+
+        val texts = listOf("When is high tide?", "At noon.", "Capital of France?", "Paris is")
+        val open = subject.viewModel.value
+        assertEquals(tides.id, open.conversation.id)
+        assertEquals(texts, open.conversation.messages.map { it.text })
+        assertEquals(texts, fixture.conversationStore.conversation(tides.id)?.messages?.map { it.text })
+        assertFalse(open.isStreaming)
+        assertNull(open.error)
+    }
+
+    @Test
+    fun `a chat left and opened again while its picture is being made keeps the message`() = runTest {
+        val fixture = ChatPresenterFixture(this, settings, stored = listOf(tides))
+        fixture.pictureCapabilities = ImageCapabilities(models = listOf(ImageModelKind.Z_IMAGE_TURBO))
+        fixture.load()
+        val subject = fixture.subject
+        subject.selectConversationAction(tides.id)
+        subject.togglePictureModeAction()
+        subject.draftAction("An owl at dusk")
+        subject.sendAction()
+        advanceUntilIdle()
+        assertTrue(subject.viewModel.value.isStreaming)
+
+        subject.newChatAction()
+        subject.selectConversationAction(tides.id)
+        advanceUntilIdle()
+
+        val texts = listOf("When is high tide?", "At noon.", "An owl at dusk")
+        assertEquals(texts, subject.viewModel.value.conversation.messages.map { it.text })
+        assertEquals(texts, fixture.conversationStore.conversation(tides.id)?.messages?.map { it.text })
+        assertFalse(subject.viewModel.value.isStreaming)
+    }
+
+    @Test
+    fun `a report left and opened again before it has wound up keeps the question`() = runTest {
+        val research = settings.copy(searchAddress = "search.example")
+        val fixture = ChatPresenterFixture(this, research, stored = listOf(tides))
+        // Pages that would take a minute to arrive.
+        fixture.page = {
+            delay(60_000)
+            ChatPresenterFixture.RESEARCH_PAGE
+        }
+        fixture.load()
+        val subject = fixture.subject
+        subject.selectConversationAction(tides.id)
+        subject.toggleResearchAction()
+        subject.draftAction("How do heat pumps work?")
+        subject.sendAction()
+        runCurrent()
+        assertTrue(subject.viewModel.value.isStreaming)
+
+        subject.newChatAction()
+        subject.selectConversationAction(tides.id)
+        advanceUntilIdle()
+
+        val texts = listOf("When is high tide?", "At noon.", "How do heat pumps work?")
+        assertEquals(texts, subject.viewModel.value.conversation.messages.map { it.text })
+        assertEquals(texts, fixture.conversationStore.conversation(tides.id)?.messages?.map { it.text })
+        assertFalse(subject.viewModel.value.isStreaming)
+    }
+
+    @Test
+    fun `a setting that cannot be written is said, and does not bring the app down`() = runTest {
+        val fixture = ChatPresenterFixture(this, settings)
+        fixture.isSettingsSaveFailing = true
+
+        fixture.subject.thinkingLevelAction(ThinkingLevel.HIGH)
+        advanceUntilIdle()
+
+        assertEquals(ThinkingLevel.HIGH, fixture.settingsStore.settings.value.thinkingLevel)
+        assertEquals(ErrorKind.SETTINGS_SAVE_FAILED, fixture.subject.viewModel.value.error?.kind)
     }
 
     @Test

@@ -1,8 +1,6 @@
 package app.hearth.data
 
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -30,20 +28,20 @@ class SpeechService internal constructor(client: OkHttpClient) {
     /** Given shorter timeouts than a chat: one sentence of speech should not take minutes. */
     private val client = client.newBuilder().readTimeout(60, TimeUnit.SECONDS).callTimeout(90, TimeUnit.SECONDS).build()
 
-    /** MP3 audio of the text, spoken in the given voice. */
-    suspend fun synthesize(baseUrl: String, text: String, voice: String): ByteArray = withContext(Dispatchers.IO) {
+    /** MP3 audio of the text, spoken in the given voice. Cancelling the caller closes the connection. */
+    suspend fun synthesize(baseUrl: String, text: String, voice: String): ByteArray {
         val body = hearthJson.encodeToString(SpeechRequestDto.serializer(), SpeechRequestDto("kokoro", text, voice, "mp3"))
         val request = Request.Builder().url(HearthHttp.url(baseUrl, "v1/audio/speech")).post(body.toRequestBody(JSON)).build()
-        client.newCall(request).execute().use { response ->
+        return client.newCall(request).await { response ->
             if (!response.isSuccessful) throw HttpError.Status(response.code, "")
             response.body.bytes()
         }
     }
 
-    /** The names of the voices the server offers. */
-    suspend fun fetchVoices(baseUrl: String): List<String> = withContext(Dispatchers.IO) {
+    /** The names of the voices the server offers. Cancelling the caller closes the connection. */
+    suspend fun fetchVoices(baseUrl: String): List<String> {
         val request = Request.Builder().url(HearthHttp.url(baseUrl, "v1/audio/voices")).build()
-        client.newCall(request).execute().use { response ->
+        return client.newCall(request).await { response ->
             if (!response.isSuccessful) throw HttpError.Status(response.code, "")
             voices(response.body.string())
         }

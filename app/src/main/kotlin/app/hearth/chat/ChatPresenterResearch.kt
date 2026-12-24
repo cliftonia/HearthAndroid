@@ -95,6 +95,7 @@ internal suspend fun ChatPresenter.submitResearch(message: Message) {
 internal suspend fun ChatPresenter.research(model: ChatModel, previous: Message? = null) {
     val settings = dependencies.settingsStore.settings.value
     val conversation = state.value.conversation
+    val visit = this.visit
     val asked = conversation.messages.lastOrNull()?.takeIf { it.role == MessageRole.USER } ?: return
     var report = (previous?.startingNewVersion(now()) ?: Message(role = MessageRole.ASSISTANT, text = "", createdAt = now())).copy(isResearch = true)
     var thinkingSince: Long? = null
@@ -150,7 +151,7 @@ internal suspend fun ChatPresenter.research(model: ChatModel, previous: Message?
                 report = tidiedUnfinishedReport(report)
                 state.update { it.copy(conversation = it.conversation.replacing(report)) }
             }
-            finish(conversation.id, report)
+            finish(conversation, report, visit)
             announceReplyFinished(report.id)
         }
     }

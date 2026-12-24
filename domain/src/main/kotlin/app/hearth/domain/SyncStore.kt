@@ -2,6 +2,7 @@ package app.hearth.domain
 
 import app.hearth.data.hearthJson
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,7 +70,8 @@ class SyncStore(
     suspend fun update(settings: SyncSettings) {
         val isOtherHub = settings.hubUrl != settingsState.value.hubUrl
         settingsState.value = settings
-        provider.saveSettings(hearthJson.encodeToString(SyncSettings.serializer(), settings))
+        // What was known of the last hub is forgotten before the settings are written, so that a write that fails
+        // cannot leave the old hub's token to be sent to the new one.
         if (isOtherHub) {
             journal = journal.forgettingHub()
             tooLarge.clear()
@@ -78,6 +80,7 @@ class SyncStore(
             persistJournal()
             forgetToken()
         }
+        provider.saveSettings(hearthJson.encodeToString(SyncSettings.serializer(), settings))
     }
 
     /**
@@ -184,6 +187,8 @@ class SyncStore(
         try {
             provider.writeToken(null)
             hasTokenState.value = false
+        } catch (failure: CancellationException) {
+            throw failure
         } catch (failure: Exception) {
             log("Forgetting the hub token failed: ${failure.javaClass.simpleName}")
         }
@@ -191,6 +196,8 @@ class SyncStore(
 
     private suspend fun readTokenQuietly(): String? = try {
         provider.readToken()
+    } catch (failure: CancellationException) {
+        throw failure
     } catch (failure: Exception) {
         log("Reading the hub token failed: ${failure.javaClass.simpleName}")
         null

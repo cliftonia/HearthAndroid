@@ -1,6 +1,8 @@
 package app.hearth.data
 
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -35,7 +37,10 @@ class SyncService internal constructor(client: OkHttpClient) {
         return healthClient.newCall(request).await { response -> decode(response, SyncHealthDto.serializer()) }
     }
 
-    /** One page of `GET /v1/changes`, from the given cursor. */
+    /**
+     * One page of `GET /v1/changes`, from the given cursor. An item that cannot be read is left out and counted,
+     * and the cursor still moves past it.
+     */
     suspend fun changes(baseUrl: String, token: String?, since: Long, limit: Int): SyncChangesDto {
         val url = HearthHttp.url(baseUrl, "v1/changes").toHttpUrlOrNull()?.newBuilder()
             ?.addQueryParameter("since", since.toString())
@@ -43,12 +48,15 @@ class SyncService internal constructor(client: OkHttpClient) {
             ?.build()
             ?: throw IllegalArgumentException("Not an address")
         val request = Request.Builder().url(url).authorised(token).build()
-        return client.newCall(request).await { response -> decode(response, SyncChangesDto.serializer()) }
+        return client.newCall(request).await { response -> decode(response, SyncChangesPageDto.serializer()).read() }
     }
 
     /** `PUT /v1/items/<kind>/<id>`. A body over the hub's limit is not sent at all. */
     suspend fun put(baseUrl: String, token: String?, kind: String, id: String, change: SyncPutDto): SyncPutResultDto {
-        val body = SyncWire.json.encodeToString(SyncPutDto.serializer(), change).toByteArray(Charsets.UTF_8)
+        // A whole conversation may be in the body, so it is put into words off the caller's thread.
+        val body = withContext(Dispatchers.Default) {
+            SyncWire.json.encodeToString(SyncPutDto.serializer(), change).toByteArray(Charsets.UTF_8)
+        }
         if (body.size > SyncWire.MAXIMUM_ITEM_BYTES) return SyncPutResultDto.TooLarge
         val request = Request.Builder()
             .url(HearthHttp.url(baseUrl, "v1/items/$kind/$id"))

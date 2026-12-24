@@ -28,8 +28,10 @@ import app.hearth.domain.SettingsStore
 import app.hearth.domain.SpeechInteractor
 import app.hearth.domain.ThinkingLevel
 import app.hearth.domain.showingVersion
+import app.hearth.shared.ErrorKind
 import app.hearth.shared.ErrorViewConfiguration
 import app.hearth.shared.UndoPresenter
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -114,6 +116,15 @@ class ChatPresenter(
 
     /** The message being sent and answered, with the naming and suggestions that follow the answer. */
     private var turnJob: Job? = null
+
+    /**
+     * How many conversations have been put on screen. A turn notes the count as it begins; if the count has moved on
+     * by the time it ends, its conversation was left meanwhile, even if it is the one open again.
+     */
+    internal var visit = 0
+
+    /** Conversations deleted while open. A turn of theirs that winds up afterwards must not write them back. */
+    internal val deleted = mutableSetOf<ConversationId>()
 
     /** The naming of a chat begun by voice, which runs on after its turn and is settled before the chat is deleted. */
     internal var namingJob: Job? = null
@@ -280,7 +291,9 @@ class ChatPresenter(
 
     /** A conversation deleted while it is open is replaced by a fresh one. */
     fun conversationDeleted(id: ConversationId) {
-        if (id == state.value.conversation.id) newChatAction()
+        if (id != state.value.conversation.id) return
+        deleted += id
+        newChatAction()
     }
 
     /** Keeps the open conversation in step when it is renamed. */
@@ -314,7 +327,14 @@ class ChatPresenter(
     internal fun updateSettings(change: (ServerSettings) -> ServerSettings) {
         val changed = change(dependencies.settingsStore.settings.value)
         // Undispatched, so that the change is shown before this returns; only the write waits for the disk.
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { dependencies.settingsStore.update(changed) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                dependencies.settingsStore.update(changed)
+            } catch (failure: IOException) {
+                Log.e(TAG, "Saving the settings failed: ${failure.javaClass.simpleName}")
+                state.update { it.copy(error = ErrorViewConfiguration(ErrorKind.SETTINGS_SAVE_FAILED)) }
+            }
+        }
     }
 
     /**
@@ -324,6 +344,9 @@ class ChatPresenter(
      */
     private fun show(conversation: Conversation) {
         stopAction()
+        visit += 1
+        // A chat put on screen is not a deleted one: its deletion was undone.
+        deleted -= conversation.id
         stopDictation()
         val leaving = state.value
         if (leaving.editingMessageId == null && leaving.draft.isNotEmpty()) drafts[leaving.conversation.id] = leaving.draft else drafts.remove(leaving.conversation.id)

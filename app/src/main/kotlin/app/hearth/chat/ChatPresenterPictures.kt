@@ -3,6 +3,7 @@ package app.hearth.chat
 import android.content.res.Resources
 import android.util.Log
 import app.hearth.R
+import app.hearth.domain.Conversation
 import app.hearth.domain.ConversationId
 import app.hearth.domain.ImageError
 import app.hearth.domain.ImageModelKind
@@ -93,6 +94,7 @@ internal suspend fun ChatPresenter.submitPicture(message: Message) {
     stopDictation()
     stopSpeaking()
     val conversation = state.value.conversation
+    val visit = this.visit
     // Words that carry on from the last picture, like "make it photorealistic", change that picture.
     val previousPicture = conversation.messages.lastOrNull { it.isPicture }?.images?.firstOrNull()
     val request = ImageRequestPlanner().request(message.text, message.images, previousPicture)
@@ -104,9 +106,10 @@ internal suspend fun ChatPresenter.submitPicture(message: Message) {
     val reply = Message(role = MessageRole.ASSISTANT, text = "", createdAt = now())
     // A chat that begins with a photo and no words is still given a name.
     val title = conversation.titleAfterSending(message.text.ifEmpty { dependencies.pictureWords.title })
+    val asked = conversation.copy(title = title, messages = conversation.messages + message, updatedAt = now())
     state.update {
         it.copy(
-            conversation = conversation.copy(title = title, messages = conversation.messages + message + reply, updatedAt = now()),
+            conversation = asked.copy(messages = asked.messages + reply),
             isStreaming = true,
             pictureWork = kind,
             pictureJobsAhead = null,
@@ -132,7 +135,7 @@ internal suspend fun ChatPresenter.submitPicture(message: Message) {
         state.update { it.copy(error = ErrorViewConfiguration.from(failure)) }
     } finally {
         withContext(NonCancellable) {
-            finishPicture(conversation.id, reply, finished)
+            finishPicture(asked, reply, finished, visit)
             announceReplyFinished(reply.id)
         }
     }
@@ -148,10 +151,26 @@ private fun ChatPresenter.showPictureProgress(id: ConversationId, progress: Imag
     state.update { if (it.conversation.id == id && it.pictureWork != null) it.copy(pictureJobsAhead = ahead) else it }
 }
 
-/** Ends the making of a picture: the reply takes the picture, or is dropped if none came, and the conversation is saved. */
-private suspend fun ChatPresenter.finishPicture(id: ConversationId, reply: Message, finished: Message?) {
-    // Another conversation may have been opened while this picture was still being made.
-    if (state.value.conversation.id != id) return
+/**
+ * Ends the making of a picture: the reply takes the picture, or is dropped if none came, and the conversation is saved.
+ *
+ * [asked] is the conversation ending with the message that asked for the picture, and [visit] is the presenter's
+ * count of conversations shown as the making began. [asked] is what is saved when another conversation has been
+ * opened meanwhile, so that the message is not lost. When the same conversation has been left and opened again, it
+ * was read back without the message, which is put back into it.
+ */
+private suspend fun ChatPresenter.finishPicture(asked: Conversation, reply: Message, finished: Message?, visit: Int) {
+    if (state.value.conversation.id == asked.id && visit != this.visit) {
+        rejoin(asked, finished)
+        return
+    }
+    if (state.value.conversation.id != asked.id) {
+        // A message asked again is already in the saved copy, along with the picture it had, which is left there.
+        val message = asked.messages.lastOrNull()
+        val isAlreadySaved = dependencies.conversationStore.conversation(asked.id)?.messages.orEmpty().any { it.id == message?.id }
+        if (finished != null || !isAlreadySaved) saveLeft(asked.copy(messages = asked.messages + listOfNotNull(finished), updatedAt = now()))
+        return
+    }
     state.update { current ->
         val messages = if (finished != null) current.conversation.replacing(finished).messages else current.conversation.messages.filter { it.id != reply.id }
         current.copy(conversation = current.conversation.copy(messages = messages, updatedAt = now()), isStreaming = false, pictureWork = null, pictureJobsAhead = null)

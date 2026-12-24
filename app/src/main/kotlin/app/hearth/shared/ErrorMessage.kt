@@ -12,6 +12,7 @@ fun errorMessage(error: ErrorViewConfiguration): String = when (error.kind) {
     ErrorKind.UNREACHABLE -> stringResource(R.string.error_unreachable)
     ErrorKind.SAVE_FAILED -> stringResource(R.string.error_save_failed)
     ErrorKind.CHANGE_FAILED -> stringResource(R.string.error_change_failed)
+    ErrorKind.SETTINGS_SAVE_FAILED -> stringResource(R.string.error_settings_save_failed)
     ErrorKind.TASK_CHANGE_FAILED -> stringResource(R.string.error_task_change_failed)
     ErrorKind.PROJECT_SAVE_FAILED -> stringResource(R.string.error_project_save_failed)
     ErrorKind.SERVER -> error.detail.ifEmpty { stringResource(R.string.error_title) }

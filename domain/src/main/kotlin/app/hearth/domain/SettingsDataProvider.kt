@@ -1,8 +1,7 @@
 package app.hearth.domain
 
+import app.hearth.data.FileStoreService
 import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** Where the settings are kept between launches, as text the store encodes and decodes. */
 class SettingsDataProvider(
@@ -13,18 +12,18 @@ class SettingsDataProvider(
     val clear: suspend () -> Unit = {},
 ) {
     companion object {
-        /** Settings kept as one JSON file, on the device only, read and written off the main thread. */
+        private const val FILE_NAME = "settings.json"
+
+        /**
+         * Settings kept as one JSON file, on the device only, read and written off the main thread. A save is
+         * written beside the file and moved into place, so a crash part way leaves the settings as they were.
+         */
         fun live(directory: File): SettingsDataProvider {
-            val file = File(directory, "settings.json")
+            val store = FileStoreService(directory)
             return SettingsDataProvider(
-                load = { withContext(Dispatchers.IO) { file.takeIf { it.exists() }?.readText() } },
-                save = { text ->
-                    withContext(Dispatchers.IO) {
-                        directory.mkdirs()
-                        file.writeText(text)
-                    }
-                },
-                clear = { withContext(Dispatchers.IO) { file.delete() } },
+                load = { store.load(FILE_NAME) },
+                save = { text -> store.save(text, FILE_NAME) },
+                clear = { store.delete(FILE_NAME) },
             )
         }
     }

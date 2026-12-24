@@ -180,7 +180,9 @@ class AppCoordinator(
             dependencies.notifications,
             isEnabled = { settingsStore.settings.value.isTaskNotificationsEnabled },
             isOnScreen = { isOnScreen },
+            isLockEnabled = { settingsStore.settings.value.isLockEnabled },
             brand = dependencies.noticeWords.brand,
+            replyReady = dependencies.noticeWords.replyReady,
         ),
     )
     val drawer = DrawerPresenter(
@@ -226,7 +228,11 @@ class AppCoordinator(
             modelCanSee = { chat.viewModel.value.selectedModel?.canSee == true },
             // The picture is shrunk as an attached photo is, and goes with the words as one.
             prepareFrame = dependencies.attachments::frame,
-            runTurn = { words, frame, onDelta -> chat.submitSpoken(words, listOfNotNull(frame), onDelta) },
+            // The chat keeps a failed turn's error for its own screen, which is behind this one; the voice says it too.
+            runTurn = { words, frame, onDelta ->
+                chat.submitSpoken(words, listOfNotNull(frame), onDelta)
+                chat.viewModel.value.error == null
+            },
             stopTurn = { chat.stopAndWait() },
         ),
     )
@@ -313,6 +319,8 @@ class AppCoordinator(
             // The app may be closed at any moment from here, so a delete waiting to be undone is carried out now.
             undo.commitAction()
             sync.appWentToBackground()
+            // Without the lock nothing else stops a voice conversation, which would go on listening unseen.
+            if (screenState.value == Screen.VOICE) voice.backgroundedAction()
         }
     }
 

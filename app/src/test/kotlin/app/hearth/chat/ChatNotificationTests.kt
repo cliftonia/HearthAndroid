@@ -103,6 +103,15 @@ class ChatNotificationTests {
     }
 
     @Test
+    fun `with the app lock on, a notification carries neither the chat's title nor the reply`() = runTest {
+        val fixture = ChatPresenterFixture(this, notifying.copy(isLockEnabled = true))
+        ask(fixture)
+
+        assertFalse(fixture.subject.viewModel.value.conversation.isPrivate)
+        assertEquals(listOf(ReplyNotification(fixture.subject.viewModel.value.conversation.id, "Hearth", "A reply is ready.")), fixture.posted)
+    }
+
+    @Test
     fun `a picture is announced as ready, and a chat with no title under the app's name`() {
         val id = ConversationId.new()
         val words = ChatPresenterFixture.WORDS

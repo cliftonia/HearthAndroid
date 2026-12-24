@@ -10,8 +10,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -81,6 +83,25 @@ class OllamaDtoTests {
         assertEquals("hm", chunk.message?.thinking)
         assertEquals("weather", chunk.message?.toolCalls?.single()?.function?.arguments?.query)
         assertEquals("news", chunk.message?.toolCalls?.single()?.function?.arguments?.category)
+    }
+
+    @Test
+    fun `a tool call with an argument of the wrong kind is still read, without that argument`() {
+        fun arguments(sent: String): OllamaToolArgumentsDto {
+            val line = """{"message":{"content":"Hi","tool_calls":[{"function":{"name":"update_memory","arguments":$sent}}]}}"""
+            val chunk = OllamaChatChunkDto.fromLine(line)
+            assertEquals("Hi", chunk.message?.content)
+            return chunk.message!!.toolCalls!!.single().function.arguments
+        }
+        // A number is its digits, which is how a model often names a memory.
+        assertEquals(OllamaToolArgumentsDto(text = "Likes tea", id = "3"), arguments("""{"id":3,"text":"Likes tea"}"""))
+        // A list, an object, a truth value or `null` is no argument at all, and the ones beside it are kept.
+        assertEquals(OllamaToolArgumentsDto(category = "news"), arguments("""{"query":["a","b"],"category":"news","text":{"a":1},"id":null}"""))
+        assertEquals(OllamaToolArgumentsDto(), arguments("""{"query":true,"id":false}"""))
+        // Arguments of the right kind are read as they always were, and written as plain text.
+        val whole = OllamaToolArgumentsDto(query = "weather", category = "news", text = "t", id = "m1")
+        assertEquals(whole, arguments("""{"query":"weather","category":"news","text":"t","id":"m1"}"""))
+        assertEquals("""{"query":"weather","id":"7"}""", hearthJson.encodeToString(OllamaToolArgumentsDto.serializer(), OllamaToolArgumentsDto(query = "weather", id = "7")))
     }
 
     @Test
@@ -230,6 +251,52 @@ class FileStoreServiceTests {
             directory.deleteRecursively()
         }
     }
+
+    @Test
+    fun `saves of one name asked for together land in the order they were asked for`() = runBlocking {
+        val directory = Files.createTempDirectory("hearth").toFile()
+        try {
+            val store = FileStoreService(directory)
+            repeat(20) {
+                // Each is begun before the one before it has been written.
+                (1..50).map { number -> launch { store.save("$number", "a.json") } }.joinAll()
+                assertEquals("50", store.load("a.json"))
+                (1..50).map { number -> launch { store.saveBytes(byteArrayOf(number.toByte()), "photo.jpg") } }.joinAll()
+                assertEquals(listOf<Byte>(50), store.loadBytes("photo.jpg")?.toList())
+            }
+            assertEquals(listOf("a.json", "photo.jpg"), directory.list().orEmpty().sorted())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `text that is slow to make is not overtaken by a save or removal asked for after it`() = runBlocking {
+        val directory = Files.createTempDirectory("hearth").toFile()
+        try {
+            val store = FileStoreService(directory)
+            val caller = Thread.currentThread()
+            var encodedOnCaller = false
+            repeat(20) {
+                val slow = launch {
+                    store.saveEncoded("a.json") {
+                        encodedOnCaller = encodedOnCaller || Thread.currentThread() === caller
+                        Thread.sleep(20)
+                        "slow"
+                    }
+                }
+                val quick = launch { store.save("quick", "a.json") }
+                val gone = launch { store.saveEncoded("b.json") { Thread.sleep(20); "gone" } }
+                val removal = launch { store.delete("b.json") }
+                joinAll(slow, quick, gone, removal)
+                assertEquals("quick", store.load("a.json"))
+                assertNull(store.load("b.json"))
+            }
+            assertFalse(encodedOnCaller)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 }
 
 class CancellationTests {
@@ -251,6 +318,65 @@ class CancellationTests {
         asking.cancelAndJoin()
 
         assertTrue(closed.await(5, TimeUnit.SECONDS))
+    }
+
+    /** A client whose server never answers, so that a request ends only when it is cancelled. */
+    private fun silentClient(started: CountDownLatch, closed: CountDownLatch) = OkHttpClient.Builder().addInterceptor { chain ->
+        started.countDown()
+        while (!chain.call().isCanceled()) Thread.sleep(5)
+        closed.countDown()
+        throw IOException("Canceled")
+    }.build()
+
+    @Test
+    fun `listing models, unloading them and speech are closed when their caller is cancelled`() = runBlocking {
+        val asks = listOf<suspend (OkHttpClient) -> Unit>(
+            { OllamaService(it).fetchModels("http://host.example") },
+            { OllamaService(it).unloadModels("http://host.example") },
+            { SpeechService(it).synthesize("http://host.example", "Hello", "voice") },
+            { SpeechService(it).fetchVoices("http://host.example") },
+        )
+        asks.forEach { ask ->
+            val started = CountDownLatch(1)
+            val closed = CountDownLatch(1)
+            val client = silentClient(started, closed)
+            var failure: Throwable? = null
+            val asking = launch(Dispatchers.Default) {
+                try {
+                    ask(client)
+                } catch (thrown: Throwable) {
+                    failure = thrown
+                    throw thrown
+                }
+            }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            asking.cancelAndJoin()
+
+            assertTrue(closed.await(5, TimeUnit.SECONDS))
+            // The closed connection is a cancellation to the caller, never a network failure to show.
+            assertTrue(failure is CancellationException, failure.toString())
+        }
+    }
+
+    @Test
+    fun `a streamed reply whose collector is cancelled is closed, and ends as a cancellation`() = runBlocking {
+        val started = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        val service = OllamaService(silentClient(started, closed))
+        var failure: Throwable? = null
+        val reading = launch(Dispatchers.Default) {
+            try {
+                service.streamChat("http://host.example", OllamaChatRequestDto(model = "a", messages = emptyList(), stream = true)).collect {}
+            } catch (thrown: Throwable) {
+                failure = thrown
+                throw thrown
+            }
+        }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        reading.cancelAndJoin()
+
+        assertTrue(closed.await(5, TimeUnit.SECONDS))
+        assertTrue(failure is CancellationException, failure.toString())
     }
 
     @Test

@@ -1,10 +1,19 @@
 package app.hearth.data
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 
 /** The answer to `/api/tags`: every model the server has. */
@@ -73,18 +82,42 @@ data class OllamaLoadedModelDto(val name: String)
 @Serializable
 data class OllamaUnloadRequestDto(val model: String, @SerialName("keep_alive") val keepAlive: Int = 0)
 
-/** What a model was asked to look up or remember when it called a tool. */
+/**
+ * What a model was asked to look up or remember when it called a tool. A model does not always keep to the types it
+ * was given, so each argument is read by [ToolArgumentSerializer]: one of the wrong kind is left out, and the rest
+ * of the reply is still read.
+ */
 @Serializable
 data class OllamaToolArgumentsDto(
     /** What to search the web for, for the search tool. */
-    val query: String? = null,
+    @Serializable(with = ToolArgumentSerializer::class) val query: String? = null,
     /** "news" when the model wants current events rather than the general web. */
-    val category: String? = null,
+    @Serializable(with = ToolArgumentSerializer::class) val category: String? = null,
     /** The fact to remember, for the memory tools. */
-    val text: String? = null,
+    @Serializable(with = ToolArgumentSerializer::class) val text: String? = null,
     /** Which saved memory to change or forget, for the memory tools. */
-    val id: String? = null,
+    @Serializable(with = ToolArgumentSerializer::class) val id: String? = null,
 )
+
+/**
+ * Reads one argument of a tool call as text whatever the model sent: text stays as it is, a number becomes its
+ * digits (a memory's identifier is often sent as `3`), and a list, an object, `true`, `false` or `null` is read as
+ * no argument at all. It is written as ordinary text.
+ */
+internal object ToolArgumentSerializer : KSerializer<String?> {
+    private val text = String.serializer().nullable
+
+    override val descriptor: SerialDescriptor = text.descriptor
+
+    override fun serialize(encoder: Encoder, value: String?) = text.serialize(encoder, value)
+
+    override fun deserialize(decoder: Decoder): String? {
+        val json = decoder as? JsonDecoder ?: return text.deserialize(decoder)
+        val value = json.decodeJsonElement() as? JsonPrimitive ?: return null
+        // `JsonNull` is a primitive too, and its content is the word "null".
+        return value.content.takeIf { value.isString || (value !is JsonNull && value.booleanOrNull == null) }
+    }
+}
 
 /** Which tool a model called, and with what. */
 @Serializable

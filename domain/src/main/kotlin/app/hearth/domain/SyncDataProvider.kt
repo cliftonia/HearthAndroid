@@ -57,24 +57,15 @@ class SyncStoreProvider(
 
         /**
          * The settings and the journal in a `Sync` folder beside `Conversations`; the token where the app keeps it.
-         * Every read and write, the keystore's included, happens off the main thread.
+         * Every read and write, the keystore's included, happens off the main thread. Both files are written
+         * beside themselves and moved into place, so a crash part way leaves each as it was.
          */
         fun live(directory: File, readToken: () -> String?, writeToken: (String?) -> Unit): SyncStoreProvider {
             val folder = File(directory, "Sync")
             val files = FileStoreService(folder)
-            val settingsFile = File(folder, SETTINGS_NAME)
             return SyncStoreProvider(
-                loadSettings = { withContext(Dispatchers.IO) { settingsFile.takeIf { it.isFile }?.readText() } },
-                saveSettings = { text ->
-                    withContext(Dispatchers.IO) {
-                        if (text == null) {
-                            settingsFile.delete()
-                        } else {
-                            folder.mkdirs()
-                            settingsFile.writeText(text)
-                        }
-                    }
-                },
+                loadSettings = { files.load(SETTINGS_NAME) },
+                saveSettings = { text -> if (text == null) files.delete(SETTINGS_NAME) else files.save(text, SETTINGS_NAME) },
                 loadJournal = { files.load(JOURNAL_NAME) },
                 saveJournal = { text -> if (text == null) files.delete(JOURNAL_NAME) else files.save(text, JOURNAL_NAME) },
                 readToken = { withContext(Dispatchers.IO) { readToken() } },

@@ -181,7 +181,14 @@ class SettingsPresenter(internal val scope: CoroutineScope, internal val depende
         // A sample of the voice that was chosen before is not left playing.
         if (changed.voice != settingsStore.settings.value.voice) stopVoicePreviewAction()
         // Undispatched, so that the change is shown before this returns; only the write waits for the disk.
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { settingsStore.update(changed) }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                settingsStore.update(changed)
+            } catch (failure: IOException) {
+                // The change stands while the app runs; only its keeping failed.
+                Log.e(TAG, "Saving the settings failed: ${failure.javaClass.simpleName}")
+            }
+        }
     }
 
     /**

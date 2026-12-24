@@ -57,12 +57,22 @@ class SyncInteractor(
         try {
             pull(url, token)
             val tooLarge = push(url, token)
+            stopIfHubChanged(url)
             stores.sync.persistJournal()
             return tooLarge
         } catch (failure: Exception) {
+            // The journal was emptied as the address changed; what the run noted since is of the hub left behind.
+            if (stores.sync.settings.value.hubUrl != url) stores.sync.updateJournal { it.forgettingHub() }
             withContext(NonCancellable) { stores.sync.persistJournal() }
             throw syncError(failure, hasToken = token != null)
         }
+    }
+
+    /** Stops a run whose hub is no longer the one the settings name, before what it brought back is noted. */
+    internal fun stopIfHubChanged(url: String) {
+        if (stores.sync.settings.value.hubUrl == url) return
+        log("The hub changed while syncing; stopping")
+        throw CancellationException("The hub changed while syncing")
     }
 
     /** Checks the hub at an address: that it answers, and that the token, or the lack of one, is let in. */
@@ -87,6 +97,7 @@ class SyncInteractor(
             val cursor = stores.sync.journal.cursor
             val page = provider.changes(url, token, cursor)
             currentCoroutineContext().ensureActive()
+            stopIfHubChanged(url)
             val known = stores.sync.journal.hubId
             if (page.hubId != known && !(known == null && cursor == 0L)) {
                 // Another hub, or this one started afresh: start again from nothing, as on first contact.
@@ -96,16 +107,25 @@ class SyncInteractor(
                 continue
             }
             stores.sync.updateJournal { it.copy(hubId = page.hubId) }
+            if (page.unreadable > 0) log("Passed over ${page.unreadable} changes that could not be read")
             val plan = planner.plan(page, cursor) { localState(it) }
             val held = stores.conversations.conversations.value.map { it.id }.toSet()
             val changed = mutableSetOf<SyncItemKey>()
             var heldAt: Long? = null
             for (envelope in page.items) {
+                stopIfHubChanged(url)
                 // The page was weighed before any of it was applied, and applying takes time: a copy changed, or
                 // begun to be written, since then is weighed again as its turn comes.
                 val decision = decide(envelope)
                 if (decision == SyncPlanner.PullDecision.LATER && heldAt == null) heldAt = envelope.seq - 1
-                carryOut(decision, envelope)?.let(changed::add)
+                val applied = carryOut(decision, envelope)
+                applied?.let(changed::add)
+                // A chat begun to be written while its received copy was read was left alone, and waits like any other.
+                if (decision == SyncPlanner.PullDecision.APPLY && applied == null && heldAt == null &&
+                    decide(envelope) == SyncPlanner.PullDecision.LATER
+                ) {
+                    heldAt = envelope.seq - 1
+                }
             }
             applied += changed.size
             // The cursor stays before an item that must now wait, as it does before one the plan put off.
@@ -121,7 +141,7 @@ class SyncInteractor(
     }
 
     /** What to do with a received version, given what is held here at this moment. A kind this app does not sync is passed over. */
-    private fun decide(envelope: SyncEnvelopeDto): SyncPlanner.PullDecision {
+    internal fun decide(envelope: SyncEnvelopeDto): SyncPlanner.PullDecision {
         val local = localState(envelope) ?: return SyncPlanner.PullDecision.NOTHING
         return planner.decide(SyncStamp(envelope.updatedAt, envelope.updatedBy), envelope.deleted, local)
     }

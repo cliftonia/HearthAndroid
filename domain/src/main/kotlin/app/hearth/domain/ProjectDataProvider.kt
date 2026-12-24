@@ -3,6 +3,8 @@ package app.hearth.domain
 import app.hearth.data.FileStoreService
 import app.hearth.data.hearthJson
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Where projects are kept between launches. */
 class ProjectDataProvider(
@@ -16,8 +18,14 @@ class ProjectDataProvider(
             val store = FileStoreService(File(directory, "Projects"))
             return ProjectDataProvider(
                 // A file that no longer decodes is skipped rather than hiding every other project.
-                loadAll = { store.loadAll().mapNotNull { runCatching { hearthJson.decodeFromString(Project.serializer(), it) }.getOrNull() } },
-                save = { project -> store.save(hearthJson.encodeToString(Project.serializer(), project), "${project.id.raw}.json") },
+                loadAll = {
+                    val texts = store.loadAll()
+                    withContext(Dispatchers.Default) {
+                        texts.mapNotNull { runCatching { hearthJson.decodeFromString(Project.serializer(), it) }.getOrNull() }
+                    }
+                },
+                // Encoded off the caller's thread, in the store's own queue, so saves still land in the order asked for.
+                save = { project -> store.saveEncoded("${project.id.raw}.json") { hearthJson.encodeToString(Project.serializer(), project) } },
                 delete = { id -> store.delete("${id.raw}.json") },
             )
         }

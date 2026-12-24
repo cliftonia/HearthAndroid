@@ -16,10 +16,15 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -32,17 +37,25 @@ import app.hearth.designsystem.HearthSmallIconButton
 import app.hearth.designsystem.HearthTheme
 import app.hearth.domain.AttachedDocument
 import app.hearth.integrations.AttachmentLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/** One attached photo, shown small. A photo that will not decode leaves a plain tile in its place. */
+/**
+ * One attached photo, shown small. It is decoded off the main thread, with a plain tile of the same size in its place
+ * until it is ready. A photo that will not decode keeps the tile.
+ */
 @Composable
 fun PhotoThumbnail(base64: String, sideLength: Dp, modifier: Modifier = Modifier) {
-    val bitmap = remember(base64) { AttachmentLoader.bitmap(base64)?.asImageBitmap() }
+    // Keyed on the photo, so that a tile never shows the photo that was there before it.
+    var bitmap by remember(base64) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(base64) { bitmap = withContext(Dispatchers.Default) { AttachmentLoader.bitmap(base64)?.asImageBitmap() } }
+    val shown = bitmap
     val shape = HearthTheme.shapes.tile
-    if (bitmap == null) {
+    if (shown == null) {
         Box(modifier.size(sideLength).background(HearthTheme.colors.bubble, shape))
     } else {
         Image(
-            bitmap,
+            shown,
             stringResource(R.string.message_attached_photo),
             contentScale = ContentScale.Crop,
             modifier = modifier.size(sideLength).clip(shape),

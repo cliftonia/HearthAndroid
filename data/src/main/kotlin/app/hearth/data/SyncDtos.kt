@@ -1,6 +1,8 @@
 package app.hearth.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 // The shapes Hearth Hub exchanges, as written down in the hub's docs/WIRE_FORMAT.md. Times are whole milliseconds
@@ -36,7 +38,35 @@ data class SyncChangesDto(
     /** The cursor to ask from next. */
     val next: Long,
     val hasMore: Boolean = false,
+    /** How many items of the page could not be read and were left out of [items]. Counted here, not sent by the hub. */
+    @Transient val unreadable: Int = 0,
 )
+
+/**
+ * One page of `GET /v1/changes` as it arrives, each item still raw JSON. The items are read one at a time, so that
+ * one this app cannot read, for a time in another form or a field left out, does not cost the rest of the page and
+ * every page after it.
+ */
+@Serializable
+internal data class SyncChangesPageDto(
+    val hubId: String,
+    val items: List<JsonElement> = emptyList(),
+    val next: Long,
+    val hasMore: Boolean = false,
+) {
+    /** The page with every item that can be read, in order, and the count of those that cannot. The cursor is the hub's. */
+    fun read(): SyncChangesDto {
+        val envelopes = items.mapNotNull { item ->
+            try {
+                SyncWire.json.decodeFromJsonElement(SyncEnvelopeDto.serializer(), item)
+            } catch (failure: IllegalArgumentException) {
+                // A `SerializationException` is one of these. What the item held is not kept or reported.
+                null
+            }
+        }
+        return SyncChangesDto(hubId, envelopes, next, hasMore, unreadable = items.size - envelopes.size)
+    }
+}
 
 /** The body of `PUT /v1/items/<kind>/<id>`. A tombstone has no body. */
 @Serializable

@@ -1,5 +1,6 @@
 package app.hearth.data
 
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -209,6 +210,24 @@ class ImageServiceTests {
             changing = mapOf("/history/p1" to { if (asked.getAndIncrement() < 2) "{}" else done }),
         )
         assertEquals("PNG", server.service.render("http://host.example", fox).toString(Charsets.UTF_8))
+    }
+
+    @Test
+    fun `a few unanswered questions about a picture are let pass, and too many in a row take it off the server`() = runBlocking {
+        val asked = AtomicInteger()
+        val server = Server(
+            mapOf("/prompt" to """{"prompt_id":"p1"}""", "/view" to "PNG", "/queue" to running),
+            changing = mapOf("/history/p1" to { if (asked.getAndIncrement() < 4) throw IOException("dropped") else done }),
+        )
+        assertEquals("PNG", server.service.render("http://host.example", fox).toString(Charsets.UTF_8))
+        assertEquals(5, server.paths.count { it == "GET /history/p1" })
+        assertEquals(emptyList(), server.told)
+
+        val silent = Server(queued + ("/queue" to running), patienceMillis = 10_000, changing = mapOf("/history/p1" to { throw IOException("dropped") }))
+        assertFailsWith<IOException> { silent.service.render("http://host.example", fox) }
+        assertEquals(5, silent.paths.count { it == "GET /history/p1" })
+        // Nobody is waiting for the picture any more, so the server is not left making it.
+        assertEquals(cancelled, silent.told)
     }
 
     @Test

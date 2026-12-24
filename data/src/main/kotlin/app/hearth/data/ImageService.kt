@@ -129,8 +129,13 @@ class ImageService internal constructor(
                 .addQueryParameter("type", picture.type)
                 .build()
             return client.bytes(Request.Builder().url(address).build())
-        } catch (failure: CancellationException) {
-            // A cancelled coroutine cannot make requests, and cancelling is exactly when this is reached.
+        } catch (failure: ImageServiceError) {
+            // The server said the run was over, had forgotten it, or was already told to drop it when the wait ran
+            // out: there is nothing left on it to take off.
+            throw failure
+        } catch (failure: Exception) {
+            // Given up on for any other reason, such as a server that stopped answering, the job would run on with
+            // nobody waiting for it. A cancelled coroutine cannot make requests, and cancelling is one way here.
             withContext(NonCancellable) { cancel(promptId, baseUrl) }
             throw failure
         }
@@ -181,9 +186,19 @@ class ImageService internal constructor(
         val queuedAt = System.nanoTime()
         var startedAt: Long? = null
         var timesMissing = 0
+        var timesUnanswered = 0
         while (true) {
             delay(pollIntervalMillis)
-            val answer = client.bytes(Request.Builder().url(HearthHttp.url(baseUrl, "history/$promptId")).build())
+            // One question that goes unanswered is no reason to give up on the picture, any more than an unread
+            // queue is; several in a row are. Cancelling is not an `IOException`, and is never caught here.
+            val answer = try {
+                client.bytes(Request.Builder().url(HearthHttp.url(baseUrl, "history/$promptId")).build())
+            } catch (failure: IOException) {
+                timesUnanswered += 1
+                if (timesUnanswered >= UNANSWERED_LIMIT) throw failure
+                continue
+            }
+            timesUnanswered = 0
             // Until the run is over the server has no record of it.
             val history = decoded(answer) { hearthJson.decodeFromString(histories, it) }[promptId]
             if (history != null) {
@@ -253,6 +268,9 @@ class ImageService internal constructor(
 
         /** How many looks in a row may find a job nowhere before it is taken to be lost. */
         const val MISSING_LIMIT = 3
+
+        /** How many times in a row the server may fail to say how a job is going before the picture is given up on. */
+        const val UNANSWERED_LIMIT = 5
 
         /** Reads an answer as what it should be. One that is something else, such as another service's page, is the server's failure. */
         fun <T> decoded(body: ByteArray, decode: (String) -> T): T {

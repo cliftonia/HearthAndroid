@@ -3,6 +3,8 @@ package app.hearth.domain
 import app.hearth.data.FileStoreService
 import app.hearth.data.hearthJson
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Where conversations are kept between launches. */
 class ConversationDataProvider(
@@ -18,8 +20,14 @@ class ConversationDataProvider(
             val store = FileStoreService(File(directory, "Conversations"))
             return ConversationDataProvider(
                 // A file that no longer decodes is skipped rather than hiding every other conversation.
-                loadAll = { store.loadAll().mapNotNull { runCatching { hearthJson.decodeFromString(Conversation.serializer(), it) }.getOrNull() } },
-                save = { conversation -> store.save(hearthJson.encodeToString(Conversation.serializer(), conversation), "${conversation.id.raw}.json") },
+                loadAll = {
+                    val texts = store.loadAll()
+                    withContext(Dispatchers.Default) {
+                        texts.mapNotNull { runCatching { hearthJson.decodeFromString(Conversation.serializer(), it) }.getOrNull() }
+                    }
+                },
+                // Encoded off the caller's thread, in the store's own queue, so saves still land in the order asked for.
+                save = { conversation -> store.saveEncoded("${conversation.id.raw}.json") { hearthJson.encodeToString(Conversation.serializer(), conversation) } },
                 delete = { id -> store.delete("${id.raw}.json") },
                 deleteAll = { store.deleteAll() },
             )

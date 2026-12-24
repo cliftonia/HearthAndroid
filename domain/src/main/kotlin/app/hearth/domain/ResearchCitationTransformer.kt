@@ -99,6 +99,6 @@ class ResearchCitationTransformer {
         val REFERENCE_HEADINGS = setOf("sources", "references", "citations", "bibliography", "works cited", "source list")
 
         /** Square brackets holding only numbers, and not the text of a link; or the lenticular brackets some models use. */
-        val CITATION = Regex("[ \\t]*(?:\\[\\^?(\\d[\\d\\s,;–-]*)](?![(:])|【(\\d+)[^】]*】)")
+        val CITATION = Regex("[ \\t]*(?:\\[\\^?(\\d[\\d\\s,;–\\-]*)\\](?![(:])|【(\\d+)[^】]*】)")
     }
 }

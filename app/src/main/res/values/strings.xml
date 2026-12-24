@@ -148,6 +148,7 @@
     <string name="error_unreachable">Could not reach the server. Check that your VPN is connected.</string>
     <string name="error_save_failed">This chat could not be saved.</string>
     <string name="error_change_failed">That change could not be saved. The chat is as it was.</string>
+    <string name="error_settings_save_failed">That setting could not be saved.</string>
     <string name="error_task_change_failed">That change could not be saved. The task is as it was.</string>
 
     <string name="drawer_search">Search chats</string>
@@ -274,7 +275,7 @@
     <string name="notifications_title">Notifications</string>
     <string name="notifications_replies">Replies</string>
     <string name="notifications_replies_detail">When a reply or a picture finishes while Hearth is not on screen.</string>
-    <string name="notifications_footer">Notifications are made on this device; nothing is sent through a server. A private chat\'s notification says only that a reply is ready.</string>
+    <string name="notifications_footer">Notifications are made on this device; nothing is sent through a server. A private chat\'s notification, and every notification while the app lock is on, says only that a reply is ready.</string>
     <string name="notifications_denied">Notifications are turned off for Hearth in the phone\'s Settings.</string>
     <string name="notifications_open_settings">Open the phone\'s Settings</string>
     <string name="notifications_reply_ready">A reply is ready.</string>
@@ -429,6 +430,7 @@
     <string name="voice_hint">Speak when you are ready.</string>
     <string name="voice_muted_hint">Unmute to carry on.</string>
     <string name="voice_permission_denied">Allow microphone access in the phone\'s Settings to talk.</string>
+    <string name="voice_reply_failed">Could not get a reply. Check the server and try again.</string>
     <string name="voice_camera_turn_on">Turn camera on</string>
     <string name="voice_camera_turn_off">Turn camera off</string>
     <string name="voice_camera_named_hint">%1$s. %2$s</string>

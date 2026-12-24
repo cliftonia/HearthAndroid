@@ -209,6 +209,28 @@ class SyncServiceTests {
     }
 
     @Test
+    fun `an item of a page that cannot be read is left out and counted, and the cursor still moves on`() = runBlocking<Unit> {
+        fun item(id: String, seq: Int, updatedAt: String = "\"2026-11-16T09:30:12.345Z\"", writer: String = "\"updatedBy\":\"other\",") =
+            """{"kind":"memory","id":"$id","updatedAt":$updatedAt,$writer"deleted":false,"body":{"schema":1},"seq":$seq}"""
+        val items = listOf(
+            item("a", 5),
+            // A time in another form, no writer at all, and something that is not an item.
+            item("b", 6, updatedAt = "1794821412"),
+            item("c", 7, writer = ""),
+            "\"not an item\"",
+            item("d", 9),
+        )
+        val hub = Hub("""{"hubId":"h","items":[${items.joinToString(",")}],"next":9,"hasMore":true}""")
+        val page = hub.service.changes("http://hub.example", null, since = 4, limit = 200)
+        assertEquals(listOf("a" to 5L, "d" to 9L), page.items.map { it.id to it.seq })
+        assertEquals(3, page.unreadable)
+        assertEquals(9L, page.next)
+        assertTrue(page.hasMore)
+        // A page that is not a page at all is still a failure.
+        assertFailsWith<IllegalArgumentException> { Hub("""{"items":[]}""").service.changes("http://hub.example", null, since = 4, limit = 200) }
+    }
+
+    @Test
     fun `an answer that is not the hub's is a failure to read`() {
         assertFailsWith<IllegalArgumentException> { runBlocking { Hub("<html>router login</html>").service.health("http://h") } }
     }

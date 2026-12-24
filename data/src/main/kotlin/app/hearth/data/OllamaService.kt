@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -17,10 +18,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class OllamaService internal constructor(private val client: OkHttpClient) {
     constructor() : this(HearthHttp.client)
 
-    /** Every model the server has. Given a short timeout, since no model has to be loaded to answer. */
-    suspend fun fetchModels(baseUrl: String): List<OllamaModelDto> = withContext(Dispatchers.IO) {
+    /**
+     * Every model the server has. Given a short timeout, since no model has to be loaded to answer.
+     * Cancelling the caller closes the connection.
+     */
+    suspend fun fetchModels(baseUrl: String): List<OllamaModelDto> {
         val request = Request.Builder().url(HearthHttp.url(baseUrl, "api/tags")).build()
-        client.newBuilder().readTimeout(15, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
+        return client.newBuilder().readTimeout(15, TimeUnit.SECONDS).build().newCall(request).await { response ->
             val body = response.body.string()
             if (!response.isSuccessful) throw HttpError.Status(response.code, body.take(500))
             // An answer that is not Ollama's, such as another service's page at that address, is the server's failure.
@@ -46,11 +50,12 @@ class OllamaService internal constructor(private val client: OkHttpClient) {
 
     /**
      * Asks the server to let go of every model it has loaded, so its memory is free for other work.
-     * A model that was unloaded is loaded again the next time it is spoken to.
+     * A model that was unloaded is loaded again the next time it is spoken to. Cancelling the caller closes the
+     * connection, and no further model is asked to unload.
      */
-    suspend fun unloadModels(baseUrl: String) = withContext(Dispatchers.IO) {
+    suspend fun unloadModels(baseUrl: String) {
         val quick = client.newBuilder().readTimeout(30, TimeUnit.SECONDS).build()
-        val loaded = quick.newCall(Request.Builder().url(HearthHttp.url(baseUrl, "api/ps")).build()).execute().use { response ->
+        val loaded = quick.newCall(Request.Builder().url(HearthHttp.url(baseUrl, "api/ps")).build()).await { response ->
             val body = response.body.string()
             if (!response.isSuccessful) throw HttpError.Status(response.code, body.take(500))
             runCatching { hearthJson.decodeFromString(OllamaLoadedModelsDto.serializer(), body) }.getOrNull()
@@ -59,7 +64,7 @@ class OllamaService internal constructor(private val client: OkHttpClient) {
         for (model in loaded.models) {
             val body = hearthJson.encodeToString(OllamaUnloadRequestDto.serializer(), OllamaUnloadRequestDto(model.name))
             val request = Request.Builder().url(HearthHttp.url(baseUrl, "api/generate")).post(body.toRequestBody(HearthHttp.jsonMediaType)).build()
-            quick.newCall(request).execute().use { response ->
+            quick.newCall(request).await { response ->
                 if (!response.isSuccessful) throw HttpError.Status(response.code, "")
             }
         }
@@ -67,7 +72,7 @@ class OllamaService internal constructor(private val client: OkHttpClient) {
 
     /** A single, non-streamed reply. Cancelling the caller closes the connection. */
     suspend fun chat(baseUrl: String, request: OllamaChatRequestDto): OllamaChatChunkDto =
-        client.newCall(chatRequest(baseUrl, request)).await { response ->
+        chatCall(baseUrl, request).await { response ->
             val body = response.body.string()
             val chunk = runCatching { OllamaChatChunkDto.fromLine(body) }.getOrNull()
             chunk?.error?.let { throw HttpError.Server(it) }
@@ -77,7 +82,7 @@ class OllamaService internal constructor(private val client: OkHttpClient) {
 
     /** The reply as it is written, one chunk per streamed line. Cancelling the collector closes the connection. */
     fun streamChat(baseUrl: String, request: OllamaChatRequestDto): Flow<OllamaChatChunkDto> = channelFlow {
-        val call = client.newCall(chatRequest(baseUrl, request))
+        val call = chatCall(baseUrl, request)
         launch(Dispatchers.IO) {
             try {
                 call.execute().use { response ->
@@ -100,9 +105,12 @@ class OllamaService internal constructor(private val client: OkHttpClient) {
         awaitClose { call.cancel() }
     }
 
-    /** The HTTP request both kinds of chat are made with. */
-    private fun chatRequest(baseUrl: String, request: OllamaChatRequestDto): Request = Request.Builder()
-        .url(HearthHttp.url(baseUrl, "api/chat"))
-        .post(hearthJson.encodeToString(request).toRequestBody(HearthHttp.jsonMediaType))
-        .build()
+    /**
+     * The call both kinds of chat are made with. The whole conversation, its pictures included, is in the body, so
+     * it is put into words off the caller's thread.
+     */
+    private suspend fun chatCall(baseUrl: String, request: OllamaChatRequestDto): Call = withContext(Dispatchers.Default) {
+        val body = hearthJson.encodeToString(request).toRequestBody(HearthHttp.jsonMediaType)
+        client.newCall(Request.Builder().url(HearthHttp.url(baseUrl, "api/chat")).post(body).build())
+    }
 }

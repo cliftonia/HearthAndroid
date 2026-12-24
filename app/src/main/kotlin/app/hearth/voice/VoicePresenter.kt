@@ -44,9 +44,9 @@ class VoicePresenter(internal val scope: CoroutineScope, internal val dependenci
         val prepareFrame: suspend (ByteArray) -> String?,
         /**
          * Sends the words to the chat, with the picture taken as they ended if the camera is on; the closure
-         * receives the reply piece by piece.
+         * receives the reply piece by piece. Returns whether the turn went well: `false` when it ended in a failure.
          */
-        val runTurn: suspend (String, String?, (String) -> Unit) -> Unit,
+        val runTurn: suspend (String, String?, (String) -> Unit) -> Boolean,
         /** Stops a reply on its way and returns once what arrived has been kept. */
         val stopTurn: suspend () -> Unit,
     )
@@ -104,10 +104,25 @@ class VoicePresenter(internal val scope: CoroutineScope, internal val dependenci
                 startsMuted = false
                 startLoop()
             } else {
-                halt()
-                state.update { it.copy(state = VoiceStateKind.MUTED, caption = "", failure = null) }
+                mute()
             }
         }
+    }
+
+    /**
+     * The app is no longer in front of the user, so the conversation is muted, as by its own button: a phone that
+     * has been put away does not go on listening. It stays muted until the user unmutes it.
+     */
+    fun backgroundedAction() {
+        val current = state.value.state
+        if (current == VoiceStateKind.MUTED || current == VoiceStateKind.UNAVAILABLE) return
+        scope.launch { mute() }
+    }
+
+    /** Stops listening and speaking, and says that the conversation is muted. */
+    private suspend fun mute() {
+        halt()
+        state.update { it.copy(state = VoiceStateKind.MUTED, caption = "", failure = null) }
     }
 
     /** Cuts a reply short and goes back to listening. */
@@ -138,8 +153,12 @@ class VoicePresenter(internal val scope: CoroutineScope, internal val dependenci
 
     /** Listens and answers in turn until cancelled, or until the phone cannot listen at all. */
     private suspend fun loop() = coroutineScope {
+        // A turn that failed is said so while the phone listens again, until the next turn takes its place.
+        var hasTurnFailed = false
         while (isActive) {
-            state.update { it.copy(state = VoiceStateKind.LISTENING, caption = "", failure = null) }
+            state.update {
+                it.copy(state = VoiceStateKind.LISTENING, caption = "", failure = if (hasTurnFailed) VoiceFailureKind.REPLY_FAILED else null)
+            }
             val words = try {
                 listen()
             } catch (failure: CancellationException) {
@@ -154,7 +173,9 @@ class VoicePresenter(internal val scope: CoroutineScope, internal val dependenci
                 delay(RESTART_DELAY_MILLISECONDS)
             } else {
                 // The picture is taken as the words end, before anything is asked of the model.
-                respond(words, captureFrame())
+                val frame = captureFrame()
+                state.update { it.copy(failure = null) }
+                hasTurnFailed = !respond(words, frame)
             }
         }
     }
@@ -164,18 +185,19 @@ class VoicePresenter(internal val scope: CoroutineScope, internal val dependenci
         var heard = ""
         dependencies.dictation.start().collect { update ->
             heard = update.text
-            state.update { it.copy(caption = heard) }
+            // Words being heard take the place of whatever was said of the turn before.
+            state.update { it.copy(caption = heard, failure = null) }
         }
         return heard.trim().ifEmpty { null }
     }
 
     /**
      * Asks the model and speaks its reply sentence by sentence while the rest is still being written.
-     * Returns when the last sentence has been spoken.
+     * Returns when the last sentence has been spoken, and says whether the turn went well.
      *
      * @param frame The picture that goes with the words, as a message holds one, or `null` for words alone.
      */
-    private suspend fun respond(words: String, frame: String?) = coroutineScope {
+    private suspend fun respond(words: String, frame: String?): Boolean = coroutineScope {
         state.update { it.copy(state = VoiceStateKind.THINKING) }
         val feed = SpokenReplyFeed()
         val settings = dependencies.settings()
@@ -189,7 +211,7 @@ class VoicePresenter(internal val scope: CoroutineScope, internal val dependenci
                 state.update { it.copy(failure = VoiceFailureKind.SPEECH_FAILED) }
             }
         }
-        try {
+        val hasReplied = try {
             dependencies.runTurn(words, frame) { delta ->
                 val completedSentence = feed.append(delta)
                 state.update { it.copy(state = if (completedSentence) VoiceStateKind.SPEAKING else it.state, caption = feed.caption) }
@@ -199,6 +221,7 @@ class VoicePresenter(internal val scope: CoroutineScope, internal val dependenci
         }
         if (feed.caption.isNotEmpty()) state.update { it.copy(state = VoiceStateKind.SPEAKING) }
         speaking.join()
+        hasReplied
     }
 
     internal companion object {
