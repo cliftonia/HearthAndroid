@@ -74,10 +74,12 @@ class FileStoreService(private val directory: File) {
      * Moves a file that can no longer be read out of the way, keeping what is in it under the same name with
      * `.corrupt` added. An earlier copy set aside under that name is replaced. Returns whether it was moved.
      */
-    suspend fun setAside(name: String): Boolean = withContext(Dispatchers.IO) {
-        val kept = File(directory, name + CORRUPT_SUFFIX)
-        kept.delete()
-        File(directory, name).renameTo(kept)
+    suspend fun setAside(name: String): Boolean = writes.withLock {
+        withContext(Dispatchers.IO) {
+            val kept = File(directory, name + CORRUPT_SUFFIX)
+            kept.delete()
+            File(directory, name).renameTo(kept)
+        }
     }
 
     /** Removes the file of that name; nothing happens if there is none. */
@@ -92,11 +94,14 @@ class FileStoreService(private val directory: File) {
      * Removes every file in the directory, those set aside and half written included. Nothing happens if there
      * are none; a file that will not go is a failure.
      */
-    suspend fun deleteAll() = withContext(Dispatchers.IO) {
-        directory.listFiles()?.forEach { file ->
-            if (!file.deleteRecursively()) throw IOException("A file could not be removed")
+    suspend fun deleteAll() = writes.withLock {
+        // Waits its turn behind every write asked for before it, so that none of them lands after the erasing.
+        withContext(Dispatchers.IO) {
+            directory.listFiles()?.forEach { file ->
+                if (!file.deleteRecursively()) throw IOException("A file could not be removed")
+            }
+            Unit
         }
-        Unit
     }
 
     private companion object {

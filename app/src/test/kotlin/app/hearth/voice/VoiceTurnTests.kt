@@ -34,6 +34,12 @@ class VoiceTurnTests {
         fixture.subject.backgroundedAction()
         runCurrent()
         assertEquals(VoiceStateKind.MUTED, fixture.subject.viewModel.value.state)
+        // The screen asks to start again as the app comes back; the mute holds.
+        fixture.subject.startAction(true)
+        runCurrent()
+        fixture.say("Still there?")
+        runCurrent()
+        assertEquals(VoiceStateKind.MUTED, fixture.subject.viewModel.value.state)
         assertTrue(fixture.turns.isEmpty())
 
         fixture.subject.muteAction()

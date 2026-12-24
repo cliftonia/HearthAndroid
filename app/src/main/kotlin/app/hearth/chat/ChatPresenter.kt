@@ -291,8 +291,9 @@ class ChatPresenter(
 
     /** A conversation deleted while it is open is replaced by a fresh one. */
     fun conversationDeleted(id: ConversationId) {
-        if (id != state.value.conversation.id) return
+        // Noted for every deletion: a chat just left may still have a turn winding up.
         deleted += id
+        if (id != state.value.conversation.id) return
         newChatAction()
     }
 

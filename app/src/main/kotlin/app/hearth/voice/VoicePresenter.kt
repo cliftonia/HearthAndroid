@@ -116,6 +116,8 @@ class VoicePresenter(internal val scope: CoroutineScope, internal val dependenci
     fun backgroundedAction() {
         val current = state.value.state
         if (current == VoiceStateKind.MUTED || current == VoiceStateKind.UNAVAILABLE) return
+        // Noted at once, so that the screen asking to start again on the way back finds the conversation muted.
+        startsMuted = true
         scope.launch { mute() }
     }
 
