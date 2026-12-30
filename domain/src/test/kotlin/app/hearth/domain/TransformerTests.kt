@@ -188,6 +188,9 @@ class PromptBuilderTests {
         assertTrue("Follow them:\nBe brief" in system)
         assertTrue("[m1] Lives in Perth" in system)
         assertTrue("save_memory" in system)
+        // Ways of doing a task are learned as notes of their own, and followed.
+        assertTrue("beginning \"How to\", so that you do it that way the next time" in system)
+        assertTrue("do the same kind of task that way" in system)
         assertTrue("private conversation" in PromptBuilder("", isPrivate = true).messages(history, emptyList(), 0).first().text)
     }
 
