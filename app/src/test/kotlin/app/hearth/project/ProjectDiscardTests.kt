@@ -4,6 +4,7 @@ import app.hearth.domain.AttachedDocument
 import app.hearth.domain.ConversationDataProvider
 import app.hearth.domain.ConversationStore
 import app.hearth.domain.Project
+import app.hearth.domain.ProjectDocument
 import app.hearth.domain.ProjectDataProvider
 import app.hearth.domain.ProjectInteractor
 import app.hearth.domain.ProjectStore
@@ -18,7 +19,8 @@ import org.junit.Test
 /** The project sheet is not put away with changes in it without the user being asked. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProjectDiscardTests {
-    private val garden = Project(name = "Garden", instructions = "Plain words.", documents = listOf(AttachedDocument(name = "beds.txt", text = "Four beds")))
+    private val beds = ProjectDocument.describing(AttachedDocument(name = "beds.txt", text = "Four beds"))
+    private val garden = Project(name = "Garden", instructions = "Plain words.", documents = listOf(beds))
 
     private suspend fun TestScope.makeTestSubject(): ProjectPresenter {
         val projectStore = ProjectStore(ProjectDataProvider(loadAll = { listOf(garden) }, save = {}, delete = {}))
@@ -46,7 +48,7 @@ class ProjectDiscardTests {
             { it.nameAction("Allotment") },
             { it.instructionsAction("Short answers.") },
             { it.removeDocumentAction(garden.documents.single().id) },
-            { it.addDocumentsAction(listOf(AttachedDocument(name = "seeds.txt", text = "Beans")), unreadableCount = 0) },
+            { it.addDocumentsAction(listOf(AttachedDocument(name = "seeds.txt", text = "Beans"))) },
         )
         for (change in changes) {
             subject.begin(editing = garden.id)

@@ -1,0 +1,64 @@
+{
+  "about": "A conversation from a later schema whose unknown fields sit inside a branch: on a message of branches[].messages and on a document attached to it. They are kept and given back exactly as those of the body's own messages are; message identifiers are unique across the body and its branches.",
+  "kind": "conversation",
+  "id": "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a",
+  "put": {
+    "updatedAt": "2026-11-15T09:00:00.000Z",
+    "updatedBy": "a1d0c9a4-0b6e-4f4e-8f43-2f6f4a0c7a11",
+    "deleted": false,
+    "body": {
+      "schema": 2,
+      "title": "Branched in a newer app",
+      "createdAt": "2026-11-15T09:00:00.000Z",
+      "messages": [
+        {
+          "id": "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d",
+          "role": "user",
+          "text": "Hello",
+          "createdAt": "2026-11-15T09:00:00.000Z"
+        }
+      ],
+      "branches": [
+        {
+          "id": "1b2c3d4e-5f60-4b7c-9d8e-9f0a1b2c3d4e",
+          "parentId": null,
+          "messages": [
+            {
+              "id": "2c3d4e5f-6071-4c8d-ae9f-a01b2c3d4e5f",
+              "role": "user",
+              "text": "Good morning",
+              "reaction": "thumbs-up",
+              "createdAt": "2026-11-15T08:59:00.000Z",
+              "documents": [
+                {
+                  "id": "3d4e5f60-7182-4d9e-bfa0-b12c3d4e5f60",
+                  "name": "plan.txt",
+                  "text": "x",
+                  "pages": 2
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "expect": {
+    "deleted": false,
+    "schema": 2,
+    "title": "Branched in a newer app",
+    "modelId": null,
+    "isPinned": false,
+    "projectId": null,
+    "messageIds": [
+      "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d"
+    ],
+    "unknownBodyFields": [],
+    "unknownMessageFields": [
+      "reaction"
+    ],
+    "unknownDocumentFields": [
+      "pages"
+    ]
+  }
+}

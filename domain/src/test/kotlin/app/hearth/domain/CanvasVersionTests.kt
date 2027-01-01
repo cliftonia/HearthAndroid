@@ -13,7 +13,14 @@ class CanvasVersionMatcherTests {
         CanvasPiece(index = index, kind = kind, title = title, text = "", lineCount = 20, isClosed = true)
 
     /** A piece, another piece, whether the other stands alone in its reply, and whether it is then a version of the first. */
-    private class Case(val kind: CanvasKind, val title: String?, val otherKind: CanvasKind, val otherTitle: String?, val isAlone: Boolean, val expected: Boolean)
+    private class Case(
+        val kind: CanvasKind,
+        val title: String?,
+        val otherKind: CanvasKind,
+        val otherTitle: String?,
+        val isAlone: Boolean,
+        val expected: Boolean,
+    )
 
     @Test
     fun `a piece is a version when it is the same kind and has the same title or stands alone`() {
@@ -234,7 +241,8 @@ class CanvasWebPolicyTests {
     @Test
     fun `the script gives no frame a sandbox and takes out a frame it cannot reach`() {
         val script = policy.startScript
-        listOf("setAttribute", "setAttributeNS", "toggleAttribute", "setAttributeNode", "setAttributeNodeNS", "setNamedItem", "setNamedItemNS").forEach { name ->
+        val setters = listOf("setAttribute", "setAttributeNS", "toggleAttribute", "setAttributeNode", "setAttributeNodeNS", "setNamedItem", "setNamedItemNS")
+        setters.forEach { name ->
             assertTrue("'$name'" in script, name)
         }
         // The attribute itself, its list of flags, and a watch for it on the document.

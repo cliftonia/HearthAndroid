@@ -23,21 +23,16 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -59,19 +54,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.hearth.R
-import app.hearth.designsystem.HapticKind
-import app.hearth.designsystem.Haptics
 import app.hearth.designsystem.HearthCard
 import app.hearth.designsystem.HearthIconButton
 import app.hearth.designsystem.HearthTheme
-import app.hearth.domain.AttachedDocument
-import app.hearth.integrations.AttachmentLoader
+import app.hearth.shared.ConfirmDeletionDialog
 import app.hearth.shared.DiscardChangesDialog
 import app.hearth.shared.ErrorDialog
-import app.hearth.shared.rememberDocumentPicker
+import app.hearth.shared.rememberProjectFilePicker
 
 /**
  * The project editor: its name, its instructions, its reference files and, for one that exists, a way to delete it.
@@ -79,14 +70,10 @@ import app.hearth.shared.rememberDocumentPicker
  * On a wider window the same is a dialog in the middle of it, over the dimmed app. Closing it with changes asks first.
  */
 @Composable
-fun ProjectSheet(presenter: ProjectPresenter, attachments: AttachmentLoader) {
+fun ProjectSheet(presenter: ProjectPresenter) {
     val viewModel by presenter.viewModel.collectAsStateWithLifecycle()
     var isConfirmingDelete by remember { mutableStateOf(false) }
-    val pickFiles = rememberDocumentPicker(
-        attachments,
-        onRead = { presenter.addDocumentsAction(it.documents, it.unreadableCount) },
-        onUnavailable = presenter::filesUnavailableAction,
-    )
+    val pickFiles = rememberProjectFilePicker(presenter::pickedFilesAction, presenter::filesUnavailableAction)
     // The close button and the back button would lose any changes, so the presenter is asked first.
     val close: () -> Unit = { if (presenter.dismissRequestAction()) presenter.cancelAction() }
     BackHandler(onBack = close)
@@ -113,18 +100,12 @@ fun ProjectSheet(presenter: ProjectPresenter, attachments: AttachmentLoader) {
         }
     }
     if (isConfirmingDelete) {
-        AlertDialog(
-            onDismissRequest = { isConfirmingDelete = false },
-            title = { Text(stringResource(R.string.project_delete_question)) },
-            text = { Text(stringResource(R.string.project_delete_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    isConfirmingDelete = false
-                    Haptics.play(HapticKind.WARNING)
-                    presenter.deleteAction()
-                }) { Text(stringResource(R.string.common_delete), color = HearthTheme.colors.danger) }
-            },
-            dismissButton = { TextButton(onClick = { isConfirmingDelete = false }) { Text(stringResource(R.string.settings_cancel)) } },
+        ConfirmDeletionDialog(
+            title = stringResource(R.string.project_delete_question),
+            message = stringResource(R.string.project_delete_message),
+            confirmLabel = stringResource(R.string.common_delete),
+            onDismiss = { isConfirmingDelete = false },
+            onConfirm = presenter::deleteAction,
         )
     }
     if (viewModel.isAskingToDiscard) {
@@ -137,6 +118,7 @@ fun ProjectSheet(presenter: ProjectPresenter, attachments: AttachmentLoader) {
         )
     }
     viewModel.error?.let { ErrorDialog(it, presenter::dismissErrorAction) }
+    if (viewModel.refusals.isNotEmpty()) FileRefusalDialog(viewModel.refusals, presenter::dismissRefusalsAction)
 }
 
 /** How much of a wide window's height, inside its bars, the editor takes as a dialog in the middle of it. */
@@ -184,63 +166,39 @@ private fun ProjectEditor(
                 .padding(start = spacing.xxxl, end = spacing.xxxl, top = spacing.m, bottom = spacing.xxxl),
             verticalArrangement = Arrangement.spacedBy(spacing.gapL),
         ) {
-            HearthCard {
-                OutlinedTextField(
-                    value = viewModel.name,
-                    onValueChange = presenter::nameAction,
-                    label = { Text(stringResource(R.string.project_name)) },
-                    placeholder = { Text(stringResource(R.string.project_name_placeholder)) },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = viewModel.instructions,
-                    onValueChange = presenter::instructionsAction,
-                    label = { Text(stringResource(R.string.project_instructions)) },
-                    placeholder = { Text(stringResource(R.string.project_instructions_placeholder)) },
-                    supportingText = { Text(stringResource(R.string.project_instructions_footer)) },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    minLines = 3,
-                    maxLines = 10,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            FilesCard(viewModel.documents, onAdd = onAddFiles, onRemove = presenter::removeDocumentAction)
+            WordingCard(viewModel, presenter)
+            val progress by presenter.readingProgress.collectAsStateWithLifecycle()
+            ProjectFilesCard(viewModel, progress, onAdd = onAddFiles, onRemove = presenter::removeDocumentAction)
             // Only a project that exists can be deleted, so a new one has no such row at all.
             if (viewModel.isExisting) DeleteRow(onDelete)
         }
     }
 }
 
-/** The files, each with a button that takes it off, and the row that adds more. */
+/** The project's name, and what every chat in it is told. */
 @Composable
-private fun FilesCard(documents: List<AttachedDocument>, onAdd: () -> Unit, onRemove: (String) -> Unit) {
-    val colors = HearthTheme.colors
-    val spacing = HearthTheme.spacing
-    HearthCard(stringResource(R.string.project_files), stringResource(R.string.project_files_footer)) {
-        if (documents.isEmpty()) Text(stringResource(R.string.project_no_files), color = colors.mute, style = HearthTheme.type.callout)
-        documents.forEach { document ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.l)) {
-                Icon(Icons.Outlined.Description, null, tint = colors.pine, modifier = Modifier.size(HearthTheme.sizes.iconS))
-                Text(document.name, color = colors.ink, style = HearthTheme.type.subhead, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                HearthIconButton(Icons.Outlined.Close, stringResource(R.string.composer_remove_file, document.name), tint = colors.mute) {
-                    onRemove(document.id)
-                }
-            }
-        }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(HearthTheme.shapes.control)
-                .clickable(role = Role.Button, onClick = onAdd)
-                .heightIn(min = HearthTheme.sizes.touchTarget),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.l),
-        ) {
-            Icon(Icons.Outlined.Add, null, tint = colors.pine, modifier = Modifier.size(HearthTheme.sizes.iconS))
-            Text(stringResource(R.string.project_add_files), color = colors.pine, style = HearthTheme.type.subhead)
-        }
+private fun WordingCard(viewModel: ProjectViewModel, presenter: ProjectPresenter) {
+    HearthCard {
+        OutlinedTextField(
+            value = viewModel.name,
+            onValueChange = presenter::nameAction,
+            label = { Text(stringResource(R.string.project_name)) },
+            placeholder = { Text(stringResource(R.string.project_name_placeholder)) },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = viewModel.instructions,
+            onValueChange = presenter::instructionsAction,
+            label = { Text(stringResource(R.string.project_instructions)) },
+            placeholder = { Text(stringResource(R.string.project_instructions_placeholder)) },
+            supportingText = { Text(stringResource(R.string.project_instructions_footer)) },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            minLines = 3,
+            maxLines = 10,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

@@ -72,6 +72,42 @@
     <string name="message_next_version">Next version</string>
     <string name="message_version_counter" translatable="false">%1$d/%2$d</string>
     <string name="message_version_position">Version %1$d of %2$d</string>
+    <string name="message_version_counter_model" translatable="false">%1$d/%2$d · %3$s</string>
+    <string name="message_version_position_model">Version %1$d of %2$d, written by %3$s</string>
+    <string name="message_ask_another_model">Ask another model</string>
+    <string name="message_chat_model_mark">This chat\'s model</string>
+    <string name="message_compare">Compare versions</string>
+    <string name="message_details">Speed and size</string>
+    <string name="message_details_expanded">Expanded</string>
+    <string name="message_details_collapsed">Collapsed</string>
+    <string name="bookmarks_add">Bookmark</string>
+    <string name="bookmarks_remove">Remove bookmark</string>
+    <string name="bookmarks_mark">Bookmarked</string>
+    <string name="bookmarks_title">Bookmarks</string>
+    <string name="compare_title">Compare versions</string>
+    <string name="compare_use">Use this answer</string>
+    <string name="compare_use_from">Use the answer from %1$s</string>
+    <string name="compare_shown_in_chat">Shown in the chat</string>
+    <string name="compare_version">Version %1$d</string>
+    <string name="statistics_speed">%1$s tokens/s</string>
+    <plurals name="statistics_tokens">
+        <item quantity="one">%1$s token</item>
+        <item quantity="other">%1$s tokens</item>
+    </plurals>
+    <string name="statistics_prompt">%1$s in prompt</string>
+    <string name="statistics_first_word">first word %1$s s</string>
+    <string name="statistics_speed_spoken">%1$s tokens per second</string>
+    <plurals name="statistics_tokens_spoken">
+        <item quantity="one">%1$s token written</item>
+        <item quantity="other">%1$s tokens written</item>
+    </plurals>
+    <plurals name="statistics_prompt_spoken">
+        <item quantity="one">%1$s token in the prompt</item>
+        <item quantity="other">%1$s tokens in the prompt</item>
+    </plurals>
+    <string name="statistics_first_word_spoken">first word after %1$s seconds</string>
+    <string name="chat_summary_notice">Earlier messages are summarised for the model</string>
+    <string name="chat_summary_notice_label">Messages above this point reach the model as a summary. They are all still saved in this chat.</string>
     <string name="message_thinking">Thinking…</string>
     <string name="message_thought_briefly">Thought briefly</string>
     <plurals name="message_thought">
@@ -87,6 +123,14 @@
     <string name="message_searching">Searching the web for %1$s</string>
     <string name="notice_search_failed">Web search failed, so this reply does not use it.</string>
     <string name="export_user">You</string>
+    <!-- Sharing a chat as a file: the kinds offered under Share, and what the page that is shared says of itself. -->
+    <string name="export_text">Text</string>
+    <string name="export_pdf">PDF</string>
+    <string name="export_web_page">Web page</string>
+    <string name="export_file_name">Chat</string>
+    <string name="export_picture_left_out">Picture left out to keep the file small.</string>
+    <!-- The moment of export, already written out as the user's region writes one. -->
+    <string name="export_footer">Exported from Hearth on %1$s</string>
     <string name="untitled">Untitled chat</string>
 
     <string name="canvas_title">Canvas</string>
@@ -148,11 +192,17 @@
     <string name="error_unreachable">Could not reach the server. Check that your VPN is connected.</string>
     <string name="error_save_failed">This chat could not be saved.</string>
     <string name="error_change_failed">That change could not be saved. The chat is as it was.</string>
+    <string name="error_export_failed">The file could not be made. The chat is as it was.</string>
     <string name="error_settings_save_failed">That setting could not be saved.</string>
     <string name="error_task_change_failed">That change could not be saved. The task is as it was.</string>
 
     <string name="drawer_search">Search chats</string>
     <string name="drawer_search_close">Close search</string>
+    <string name="search_speaker_you">You</string>
+    <string name="search_results">Results</string>
+    <string name="search_no_results">No chats found</string>
+    <string name="search_related">Related</string>
+    <string name="search_result_label">%1$s. %2$s: %3$s</string>
     <string name="drawer_today">Today</string>
     <string name="drawer_yesterday">Yesterday</string>
     <string name="drawer_previous_week">Previous 7 days</string>
@@ -187,6 +237,21 @@
         <item quantity="other">Connected · %1$d models</item>
     </plurals>
 
+    <string name="tags_title">Tags</string>
+    <string name="tags_open">Tags…</string>
+    <string name="tags_add">Add a tag</string>
+    <string name="tags_limit">A chat can have up to 8 tags.</string>
+    <string name="tags_mark">Tag</string>
+    <string name="tags_clear_filter">Clear tag filter</string>
+    <string name="tags_filter">Tag: %1$s</string>
+    <string name="tags_spoken">Tags: %1$s</string>
+    <string name="tags_row_label">%1$s. %2$s</string>
+    <string name="tags_done">Done</string>
+    <plurals name="tags_chat_count">
+        <item quantity="one">%1$d chat</item>
+        <item quantity="other">%1$d chats</item>
+    </plurals>
+
     <string name="project_title">Projects</string>
     <string name="project_new">New project</string>
     <string name="project_new_ellipsis">New project…</string>
@@ -210,7 +275,38 @@
     <string name="project_files">Reference files</string>
     <string name="project_add_files">Add files</string>
     <string name="project_no_files">No files yet</string>
-    <string name="project_files_footer">PDFs and text files. Every chat in this project can draw on what they say.</string>
+    <string name="project_files_count">Reference files · %1$d</string>
+    <string name="project_files_footer">PDFs, text, Markdown, code, JSON, XML, CSV and web pages. Every chat in this project can draw on what they say. Tap the cross beside a file to remove it.</string>
+    <plurals name="project_file_words">
+        <item quantity="one">%1$s word</item>
+        <item quantity="other">%1$s words</item>
+    </plurals>
+    <plurals name="project_file_pages">
+        <item quantity="one">%1$s page</item>
+        <item quantity="other">%1$s pages</item>
+    </plurals>
+    <string name="project_file_waiting">Waiting to be read</string>
+    <string name="project_file_reading">Reading… %1$s of %2$s passages</string>
+    <string name="project_files_reading">Reading files</string>
+    <string name="project_file_ready">Ready</string>
+    <string name="project_file_detail">%1$s · %2$s</string>
+    <string name="project_file_remove">Remove %1$s</string>
+    <string name="project_files_too_large">These files are too large to sync, so this project is kept on this device only.</string>
+    <string name="project_files_refused_title">Some files were not added</string>
+    <string name="project_file_refused_unreadable">“%1$s” could not be read.</string>
+    <string name="project_file_refused_not_text">“%1$s” is not a text file.</string>
+    <string name="project_file_refused_scanned">“%1$s” is a scanned PDF with no text to read.</string>
+    <string name="project_file_refused_empty">“%1$s” has no text in it.</string>
+    <string name="project_file_refused_too_long">“%1$s” is too long. A file can hold up to 5 million characters of text.</string>
+    <string name="project_files_refused_more">And %1$d more.</string>
+    <string name="file_sources_heading">From your files:</string>
+    <string name="file_sources_heading_plain">From your files</string>
+    <string name="file_source_page">p. %1$d</string>
+    <string name="file_source_passage">passage %1$d</string>
+    <string name="file_source_item">%1$s, %2$s</string>
+    <string name="file_source_spoken">Passage %1$d: %2$s, %3$s</string>
+    <string name="file_source_gone">This file is no longer in the project. This is how the passage began.</string>
+    <string name="file_source_elsewhere">This passage was not found in the file as it is now. This is how it began.</string>
     <string name="project_delete">Delete project</string>
     <string name="project_delete_question">Delete project?</string>
     <string name="project_delete_message">Its chats are kept.</string>
@@ -240,6 +336,19 @@
     <string name="settings_read_pages_footer">Gives the model the text of the top results, not just a snippet. Your phone fetches those pages itself, so the sites see your phone\'s address rather than your server\'s.</string>
     <string name="settings_search_full_pages">Reads full pages</string>
     <string name="settings_search_snippets">Snippets only</string>
+    <string name="meaning_search_title">Search by meaning</string>
+    <string name="meaning_search_footer">Searching the chat list also finds chats about what you typed, even when they share no words with it. They are listed under Related. Your chat server reads each message once to make an index, which is kept on this device only. Private chats are never read.</string>
+    <string name="meaning_search_model">Embedding model</string>
+    <string name="meaning_search_model_button">Embedding model, %1$s</string>
+    <string name="meaning_search_no_models">Add an embedding model to your chat server to search by meaning.</string>
+    <string name="meaning_search_no_server">The chat server did not answer, so its embedding models could not be listed.</string>
+    <string name="meaning_search_needs_model">Needs an embedding model</string>
+    <string name="meaning_search_on">On · %1$s</string>
+    <string name="meaning_index_header">Index</string>
+    <string name="meaning_index_footer">Clear deletes the index from this device. While search by meaning is on, it is made again in the background.</string>
+    <string name="meaning_index_not_started">No messages read yet</string>
+    <string name="meaning_index_progress">%1$s of %2$s messages read</string>
+    <string name="meaning_index_clear">Clear</string>
     <string name="settings_theme">Theme</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
@@ -268,7 +377,7 @@
     <string name="profile_erase_all">Erase all data on this device</string>
     <string name="profile_erase_all_footer">This removes everything Hearth keeps on this device and turns sync off. Your hub and your other devices keep their copies; nothing is deleted there.</string>
     <string name="profile_erase_all_question">Erase all data?</string>
-    <string name="profile_erase_all_message">Your chats, projects, memories, profile and saved settings will be erased from this device, server addresses included, and sync will be turned off. Your hub and other devices keep their copies. Hearth will be as it was when first opened. This cannot be undone.</string>
+    <string name="profile_erase_all_message">Your chats, projects, memories, saved prompts, profile and saved settings will be erased from this device, server addresses included, and sync will be turned off. Your hub and other devices keep their copies. Hearth will be as it was when first opened. This cannot be undone.</string>
     <string name="profile_erase_all_confirm">Erase everything</string>
     <string name="profile_erase_all_failed">Not everything could be erased. Try again.</string>
 
@@ -308,6 +417,170 @@
     <string name="memory_notice_saved">Remembered: %1$s</string>
     <string name="memory_notice_updated">Memory updated: %1$s</string>
     <string name="memory_notice_forgotten">Forgotten: %1$s</string>
+    <string name="memory_learn">Learn from this chat</string>
+    <string name="memory_learning">Learning from this chat…</string>
+    <string name="memory_nothing_learned">Nothing new to learn from this chat.</string>
+    <plurals name="memory_learned">
+        <item quantity="one">Learned %1$d way of working from this chat.</item>
+        <item quantity="other">Learned %1$d ways of working from this chat.</item>
+    </plurals>
+    <string name="error_memory_full">Memory is full. Delete a memory in Settings to make room.</string>
+    <string name="error_memory_not_stored">The memory could not be saved.</string>
+    <string name="tour_title">Welcome to Hearth</string>
+    <string name="tour_skip">Skip</string>
+    <string name="tour_back">Back</string>
+    <string name="tour_continue">Continue</string>
+    <string name="tour_get_started">Get started</string>
+    <string name="tour_settings_row">Take the tour</string>
+    <string name="tour_settings_row_detail">A few pages on what Hearth can do</string>
+    <string name="tour_page_position">Page %1$d of %2$d</string>
+    <string name="tour_server_heading">Your assistant, on your own server</string>
+    <string name="tour_server_address">Hearth talks to the models on a server you choose. Add its address in Settings, under Servers.</string>
+    <string name="tour_server_cloud">Your chats go to that server. Cloud models, when you use one, are reached through it.</string>
+    <string name="tour_server_private">For a chat that uses no memories and adds none, use the lock button at the top of a new chat.</string>
+    <string name="tour_server_projects">Keep related chats together in a project. Make one from the + menu or the chat list.</string>
+    <string name="tour_asking_heading">Ask it your way</string>
+    <string name="tour_asking_prompts">Keep prompts you use often in Settings, under Saved prompts. Type / in a chat to choose one.</string>
+    <string name="tour_asking_blanks">Write a blank as {{topic}} in a saved prompt, and Hearth asks you to fill it in each time.</string>
+    <string name="tour_asking_personas">Set up personas in Settings, under Personas. Choose one for a new chat from the + menu.</string>
+    <string name="tour_asking_voice">Use the waveform button to talk out loud, or hold the message box to dictate.</string>
+    <string name="tour_memory_heading">It remembers and learns</string>
+    <string name="tour_memory_facts">Hearth remembers lasting facts about you and how you like things done. See its memories in Settings, under Memory.</string>
+    <string name="tour_memory_learn">Choose Learn from this chat in a chat\'s ⋮ menu to keep what worked.</string>
+    <string name="tour_memory_tidy">Tidy memories, in Settings under Memory, merges duplicates. Nothing changes until you approve it.</string>
+    <string name="tour_memory_summary">The early part of a long chat is summarised for the model by itself. Every message stays on screen.</string>
+    <string name="tour_answers_heading">Compare and improve answers</string>
+    <string name="tour_answers_versions">Edit a message or choose Try again under a reply, then step between the versions with the arrows.</string>
+    <string name="tour_answers_another_model">Choose Ask another model under a reply, then Compare versions to see the answers side by side.</string>
+    <string name="tour_answers_details">The i button under a reply shows how fast it was written and how long it is.</string>
+    <string name="tour_more_heading">Search, pictures and tasks</string>
+    <string name="tour_more_search">With a search server set in Settings, the globe by the message box searches the web before a reply.</string>
+    <string name="tour_more_pictures">With a picture server set in Settings, choose Make a picture from the + menu.</string>
+    <string name="tour_more_tasks">Choose Schedule a task from the + menu to have a question asked at set times. Tasks need sync.</string>
+    <string name="tour_devices_heading">Bring your chats and keep them in step</string>
+    <string name="tour_devices_import">Import from ChatGPT, near the end of Settings, brings in the text of your earlier chats.</string>
+    <string name="tour_devices_sync">Sync, in Settings, keeps chats, projects and memories in step between your devices through your own Hearth Hub.</string>
+    <string name="tour_devices_again">To see these pages again, choose Take the tour in Settings.</string>
+    <string name="import_chatgpt">Import from ChatGPT</string>
+    <string name="import_chatgpt_detail">In ChatGPT, open Settings, then Data controls, then Export data. Unzip the export and choose conversations.json.</string>
+    <string name="import_footer">Only the text of your chats is brought in, and it stays on this device unless you sync. Pictures and files are left out. Choosing the same file again adds nothing twice.</string>
+    <string name="import_working">Importing…</string>
+    <string name="import_picture">[picture]</string>
+    <string name="import_not_an_export">That file is not a ChatGPT export. Choose conversations.json from the unzipped export.</string>
+    <string name="import_unreadable_file">The file could not be read.</string>
+    <string name="import_file_too_large">The file is too large to import.</string>
+    <string name="import_save_failed">Not every chat could be saved. Choose the file again to carry on.</string>
+    <plurals name="import_imported">
+        <item quantity="one">Imported %1$d chat.</item>
+        <item quantity="other">Imported %1$d chats.</item>
+    </plurals>
+    <plurals name="import_already_here">
+        <item quantity="one">%1$d was already here.</item>
+        <item quantity="other">%1$d were already here.</item>
+    </plurals>
+    <plurals name="import_unreadable">
+        <item quantity="one">%1$d could not be read.</item>
+        <item quantity="other">%1$d could not be read.</item>
+    </plurals>
+    <plurals name="import_capped">
+        <item quantity="one">Only %1$d chats are brought in at a time. Choose the file again for the rest.</item>
+        <item quantity="other">Only %1$d chats are brought in at a time. Choose the file again for the rest.</item>
+    </plurals>
+    <string name="memory_tidy">Tidy memories</string>
+    <string name="memory_tidy_footer">Asks the model chosen in the chat to merge duplicates and drop memories that a later one contradicts. Nothing changes until you approve it.</string>
+    <string name="memory_tidy_working">Tidying…</string>
+    <string name="memory_tidy_nothing">Nothing to tidy.</string>
+    <string name="memory_tidy_done">Memories tidied.</string>
+    <string name="memory_tidy_failed">Not every change could be saved. No memory was lost: check the list below.</string>
+    <string name="memory_tidy_apply">Apply</string>
+    <string name="memory_tidy_removed">Removed</string>
+    <string name="memory_tidy_new">New</string>
+    <string name="memory_tidy_review_footer">Apply removes the memories marked Removed and adds those marked New. Cancel changes nothing.</string>
+    <plurals name="memory_tidy_unchanged">
+        <item quantity="one">%1$d unchanged</item>
+        <item quantity="other">%1$d unchanged</item>
+    </plurals>
+    <string name="memory_tidy_removed_label">Removed: %1$s</string>
+    <string name="memory_tidy_new_label">New: %1$s</string>
+
+    <string name="saved_list_name">Name</string>
+    <string name="saved_list_save_changes">Save changes</string>
+    <string name="saved_list_none">None</string>
+    <plurals name="saved_list_count">
+        <item quantity="one">%1$d saved</item>
+        <item quantity="other">%1$d saved</item>
+    </plurals>
+    <plurals name="saved_list_name_too_long">
+        <item quantity="one">A name can be up to %1$d characters.</item>
+        <item quantity="other">A name can be up to %1$d characters.</item>
+    </plurals>
+    <string name="saved_list_row">%1$s, %2$s</string>
+    <string name="saved_list_delete">Delete: %1$s</string>
+    <string name="saved_list_delete_question">Delete %1$s?</string>
+    <string name="saved_list_delete_message">This cannot be undone.</string>
+
+    <string name="prompts_title">Saved prompts</string>
+    <string name="prompts_name_placeholder">Name, for example: Summarise</string>
+    <string name="prompts_text">Prompt</string>
+    <string name="prompts_text_placeholder">What to write, for example: Summarise this in three short points</string>
+    <string name="prompts_add">Add prompt</string>
+    <string name="prompts_footer">Type / in a chat to choose a saved prompt, and keep typing to narrow the list by name. Saved prompts stay on this device.</string>
+    <string name="prompts_blanks_help">Write {{topic}} for a blank Hearth asks you to fill in. {{date}}, {{time}} and {{clipboard}} are filled in for you.</string>
+    <string name="prompts_empty">No prompts are saved yet.</string>
+    <plurals name="prompts_list_footer">
+        <item quantity="one">Up to %1$d prompts. Tap one to change it, or delete one here.</item>
+        <item quantity="other">Up to %1$d prompts. Tap one to change it, or delete one here.</item>
+    </plurals>
+    <string name="prompts_name_missing">Give the prompt a name.</string>
+    <string name="prompts_text_missing">Write what the prompt says.</string>
+    <string name="prompts_name_taken">Another prompt already has that name.</string>
+    <string name="prompts_not_saved">The prompt could not be saved.</string>
+    <string name="prompts_not_deleted">The prompt could not be deleted.</string>
+    <plurals name="prompts_text_too_long">
+        <item quantity="one">A prompt can be up to %1$d characters.</item>
+        <item quantity="other">A prompt can be up to %1$d characters.</item>
+    </plurals>
+    <plurals name="prompts_full">
+        <item quantity="one">There is room for %1$d prompts. Delete one to add another.</item>
+        <item quantity="other">There is room for %1$d prompts. Delete one to add another.</item>
+    </plurals>
+    <string name="prompts_menu">Saved prompts</string>
+    <string name="prompts_empty_hint">No saved prompts yet. Add one in Settings, under Saved prompts.</string>
+    <string name="prompts_blanks_title">Fill in the blanks</string>
+    <string name="prompts_blanks_insert">Insert</string>
+    <string name="prompts_blanks_hint">A blank left empty is filled with nothing.</string>
+
+    <string name="personas_title">Personas</string>
+    <string name="personas_persona">Persona</string>
+    <string name="personas_none">No persona</string>
+    <string name="personas_name_placeholder">Name, for example: Code reviewer</string>
+    <string name="personas_instructions">Instructions</string>
+    <string name="personas_instructions_placeholder">The role to take on, for example: Review code for bugs first, then for clarity</string>
+    <string name="personas_model">Model</string>
+    <string name="personas_effort">Effort</string>
+    <string name="personas_no_preference">No preference</string>
+    <string name="personas_add">Add persona</string>
+    <string name="personas_footer">Choose a persona for a new chat from the + menu. The chat is given its instructions, and switches to its model and effort if you chose any. A chat keeps the persona it began with, even if you change or delete it here. Personas stay on this device.</string>
+    <string name="personas_empty">No personas are saved yet.</string>
+    <plurals name="personas_list_footer">
+        <item quantity="one">Up to %1$d personas. Tap one to change it, or delete one here.</item>
+        <item quantity="other">Up to %1$d personas. Tap one to change it, or delete one here.</item>
+    </plurals>
+    <string name="personas_name_missing">Give the persona a name.</string>
+    <string name="personas_instructions_missing">Write the persona\'s instructions.</string>
+    <string name="personas_name_taken">Another persona already has that name.</string>
+    <string name="personas_not_saved">The persona could not be saved.</string>
+    <string name="personas_not_deleted">The persona could not be deleted.</string>
+    <plurals name="personas_instructions_too_long">
+        <item quantity="one">Instructions can be up to %1$d characters.</item>
+        <item quantity="other">Instructions can be up to %1$d characters.</item>
+    </plurals>
+    <plurals name="personas_full">
+        <item quantity="one">There is room for %1$d personas. Delete one to add another.</item>
+        <item quantity="other">There is room for %1$d personas. Delete one to add another.</item>
+    </plurals>
+    <string name="personas_chat_mark">Persona %1$s</string>
+    <string name="personas_model_unavailable">%1$s (not available)</string>
     <string name="composer_attach">Attach</string>
     <string name="composer_choose_file">Add files</string>
     <string name="composer_take_photo">Camera</string>
@@ -579,4 +852,52 @@
     <string name="cloud_key_create">Create a key on ollama.com</string>
     <string name="cloud_key_works">Key saved. Ollama accepted it.</string>
     <string name="cloud_key_failed">The key could not be saved.</string>
+
+    <string name="cloud_providers">Cloud providers</string>
+    <string name="cloud_providers_none">None set up</string>
+    <string name="cloud_providers_count">%1$d set up</string>
+    <!-- The same words as on iOS, but for where the keys are kept: there the Keychain, here sealed by the phone's keystore. -->
+    <string name="cloud_providers_footer">Add your own key to chat with a provider\'s models. A chat with a cloud model sends that provider your messages, instructions, profile, memories, persona, attached files and pictures, project files, search results and research notes. The short requests Hearth makes beside a chat (titles, follow-up questions, summaries, Learn from this chat and Tidy memories) go to your own chat server when one is set, and to the provider only when none is. Keys are sealed with a key kept by this phone, sent only to their own provider, and never synced.</string>
+    <string name="cloud_provider_openai" translatable="false">OpenAI</string>
+    <string name="cloud_provider_gemini" translatable="false">Google Gemini</string>
+    <string name="cloud_provider_openrouter" translatable="false">OpenRouter</string>
+    <string name="cloud_provider_anthropic" translatable="false">Anthropic</string>
+    <string name="cloud_provider_custom">Custom</string>
+    <string name="cloud_provider_no_key">No key</string>
+    <string name="cloud_provider_not_set_up">Not set up</string>
+    <string name="cloud_provider_keyless">Set up without a key</string>
+    <string name="cloud_provider_key_saved">Key saved</string>
+    <string name="cloud_provider_key_saved_hint">Key saved ••••%1$s</string>
+    <string name="cloud_provider_key_rejected">Key rejected</string>
+    <string name="cloud_provider_key_unreadable">Key could not be read</string>
+    <string name="cloud_provider_unreachable">Could not reach</string>
+    <string name="cloud_provider_key_title">API key</string>
+    <string name="cloud_provider_key_optional">API key (optional)</string>
+    <string name="cloud_provider_save">Save</string>
+    <string name="cloud_provider_replace">Replace</string>
+    <string name="cloud_provider_remove">Remove</string>
+    <string name="cloud_provider_remove_provider">Remove provider</string>
+    <string name="cloud_provider_test">Test</string>
+    <string name="cloud_provider_name">Name</string>
+    <string name="cloud_provider_name_placeholder">My provider</string>
+    <string name="cloud_provider_address">Address</string>
+    <string name="cloud_provider_address_footer">The address its paths are under, such as https://example.com/v1. The service must speak the OpenAI chat format.</string>
+    <string name="cloud_provider_plain_warning">This address is not encrypted. Your key and messages are sent as plain text, which is only safe on your own network.</string>
+    <string name="cloud_provider_invalid_key">A key cannot be empty or have spaces in it.</string>
+    <string name="cloud_provider_invalid_address">That address is not valid.</string>
+    <string name="cloud_provider_missing_name">Give the provider a name.</string>
+    <plurals name="cloud_provider_works">
+        <item quantity="one">It works · %1$d model</item>
+        <item quantity="other">It works · %1$d models</item>
+    </plurals>
+    <!-- A model whose short name another source's model shares: its name, then where it is found. -->
+    <string name="model_label_with_source">%1$s · %2$s</string>
+    <string name="cloud_failure_not_set_up">This model\'s provider is not set up. Add its key in Settings, under Cloud providers.</string>
+    <string name="cloud_failure_key_rejected">The provider rejected the key. Check it in Settings, under Cloud providers.</string>
+    <string name="cloud_failure_limit_reached">The provider\'s rate limit or quota was reached. Try again later, or check your plan with the provider.</string>
+    <string name="cloud_failure_model_not_found">The provider does not have this model, or your key cannot use it. Choose another model.</string>
+    <string name="cloud_failure_provider_trouble">The provider had a problem of its own. Try again in a moment.</string>
+    <string name="cloud_failure_address_refused">The address must use HTTPS, unless it is on your own network.</string>
+    <string name="cloud_failure_key_unreadable">The saved key could not be read. Unlock this device and try again.</string>
+    <string name="cloud_failure_unreachable">Could not reach the provider. Check your internet connection.</string>
 </resources>

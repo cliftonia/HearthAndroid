@@ -134,7 +134,10 @@ class TaskSettingsTests {
         subject.tasksAction()
 
         subject.editTaskAction(task.id)
-        assertEquals(TaskDraft(task.id, "News", "News?", "gone-model:cloud", TaskRepeatKind.DAILY, TaskTime(7, 30), date = LocalDate.of(2026, 11, 17)), subject.taskDraft.value)
+        assertEquals(
+            TaskDraft(task.id, "News", "News?", "gone-model:cloud", TaskRepeatKind.DAILY, TaskTime(7, 30), date = LocalDate.of(2026, 11, 17)),
+            subject.taskDraft.value,
+        )
         subject.taskDraftAction { it.copy(title = "Headlines") }
         subject.backAction()
         // Back asks first, since there is a change to lose.

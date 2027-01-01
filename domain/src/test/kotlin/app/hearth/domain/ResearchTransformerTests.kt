@@ -247,7 +247,10 @@ class ResearchPromptTests {
 
     @Test
     fun `the earlier conversation is given as background, the last few messages cut short and photos left out`() {
-        val context = (1..6).map { Message(role = if (it % 2 == 1) MessageRole.USER else MessageRole.ASSISTANT, text = "Message $it\nsecond line " + "x".repeat(700)) } +
+        val context = (1..6).map { Message(
+            role = if (it % 2 == 1) MessageRole.USER else MessageRole.ASSISTANT,
+            text = "Message $it\nsecond line " + "x".repeat(700),
+        ) } +
             Message(role = MessageRole.ASSISTANT, text = "A picture", images = listOf("jpeg"))
 
         val prompt = ResearchPromptBuilder(question = " And in winter? ", context = context, now = 1_800_000_000_000).planMessages().single().text
@@ -256,7 +259,8 @@ class ResearchPromptTests {
         assertTrue("Earlier in the conversation, for background only:\nUser: Message 3 second line x" in prompt)
         assertFalse("Message 2" in prompt)
         assertFalse("A picture" in prompt)
-        assertTrue(prompt.lines().filter { it.startsWith("User: ") || it.startsWith("Assistant: ") }.all { it.length <= ResearchLimits.MAXIMUM_CONTEXT_CHARACTERS + 11 })
+        val turns = prompt.lines().filter { it.startsWith("User: ") || it.startsWith("Assistant: ") }
+        assertTrue(turns.all { it.length <= ResearchLimits.MAXIMUM_CONTEXT_CHARACTERS + 11 })
         assertTrue("\n\nQuestion: And in winter?\n\n" in prompt)
     }
 

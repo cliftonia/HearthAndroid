@@ -23,7 +23,7 @@ class SpecWireMappingTests {
     fun `each conversation example becomes the conversation it describes`() {
         val names = listOf(
             "conversation.json", "conversation-missing-fields.json", "conversation-null-fields.json",
-            "conversation-unknown-fields.json", "conversation-uppercase-ids.json",
+            "conversation-unknown-fields.json", "conversation-uppercase-ids.json", "conversation-unknown-branch-fields.json",
         )
         names.forEach { name ->
             val file = Spec.load("wire/$name")

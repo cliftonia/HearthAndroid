@@ -1,5 +1,5 @@
 {
-  "about": "The conversation of WIRE_FORMAT.md section 4, every field given.",
+  "about": "The conversation of WIRE_FORMAT.md section 4, every field given. The modelId and statistics nested in otherVersions are not preserved by a client that does not know them: unknown fields are kept only at the top of the body, on each message and on each document.",
   "kind": "conversation",
   "id": "3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f",
   "put": {
@@ -12,6 +12,15 @@
       "modelId": "example-model:latest",
       "isPinned": true,
       "projectId": "0c6f5c2e-9a43-4a8e-bb2f-2d9a5a3b7e10",
+      "persona": {
+        "name": "Travel planner",
+        "instructions": "Plan trips day by day, with times and costs."
+      },
+      "isImported": true,
+      "tags": [
+        "tides",
+        "Travel"
+      ],
       "createdAt": "2026-11-15T21:04:05.120Z",
       "lastActivityAt": "2026-11-15T21:06:44.900Z",
       "messages": [
@@ -35,6 +44,7 @@
           "otherVersions": [],
           "versionIndex": 0,
           "isResearch": false,
+          "contextSummary": "Goal\nA morning swim at Mooloolaba.",
           "createdAt": "2026-11-15T21:04:05.120Z"
         },
         {
@@ -57,12 +67,48 @@
               "text": "Around six in the morning.",
               "thinking": "",
               "thinkingSeconds": null,
-              "sources": []
+              "sources": [],
+              "modelId": "another-model:latest",
+              "statistics": {
+                "outputTokens": 48,
+                "generationSeconds": 3.2,
+                "promptTokens": 310
+              }
             }
           ],
           "versionIndex": 1,
           "isResearch": true,
+          "modelId": "example-model:latest",
+          "statistics": {
+            "outputTokens": 512,
+            "generationSeconds": 12.25,
+            "promptTokens": 1204,
+            "firstWordSeconds": 0.75
+          },
+          "bookmarkedAt": "2026-11-15T21:06:30.000Z",
           "createdAt": "2026-11-15T21:04:09.002Z"
+        }
+      ],
+      "branches": [
+        {
+          "id": "7a1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d",
+          "parentId": "c0b4f8a1-2d3e-4f60-9b0c-1d2e3f4a5b6c",
+          "messages": [
+            {
+              "id": "d1c5a9b2-3e4f-4a71-8c1d-2e3f4a5b6c7d",
+              "role": "user",
+              "text": "And low tide?",
+              "thinking": "",
+              "thinkingSeconds": null,
+              "sources": [],
+              "images": [],
+              "documents": [],
+              "otherVersions": [],
+              "versionIndex": 0,
+              "isResearch": false,
+              "createdAt": "2026-11-15T21:05:30.000Z"
+            }
+          ]
         }
       ]
     }

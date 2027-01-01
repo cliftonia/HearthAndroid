@@ -78,7 +78,7 @@ private fun NewChatButton(onNewChat: () -> Unit) {
 private fun SettingsButton(settingsStore: SettingsStore, modelStore: ModelStore, onSettings: () -> Unit) {
     val colors = HearthTheme.colors
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
-    val models by modelStore.models.collectAsStateWithLifecycle()
+    val models by modelStore.serverModels.collectAsStateWithLifecycle()
     val reachability by modelStore.reachability.collectAsStateWithLifecycle()
     val isOnline = reachability == ServerReachability.REACHABLE
     val status = when {

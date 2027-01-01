@@ -179,6 +179,12 @@ data class OllamaChatChunkDto(
     val done: Boolean? = null,
     /** The server's account of what went wrong, sent in place of a reply. */
     val error: String? = null,
+    /** On the last piece of a reply: how many tokens the model wrote. `null` on every other piece, and from a server or model that does not say. */
+    @SerialName("eval_count") val evalCount: Int? = null,
+    /** On the last piece: how long the model took to write them, in nanoseconds. */
+    @SerialName("eval_duration") val evalDurationNanoseconds: Long? = null,
+    /** On the last piece: how many tokens the model was given to read. */
+    @SerialName("prompt_eval_count") val promptEvalCount: Int? = null,
 ) {
     companion object {
         /** Decodes one line of the newline-delimited JSON that `/api/chat` streams. */

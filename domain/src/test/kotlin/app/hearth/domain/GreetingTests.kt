@@ -93,6 +93,10 @@ class GreetingTests {
             "User is called Sam and lives in Brisbane" to "Sam",
             "Name: Priya" to "Priya",
             "Likes to go by Alex at work" to "Alex",
+            "Call me Jo." to "Jo",
+            "The user is called Dana" to "Dana",
+            "User goes by Riley" to "Riley",
+            "Lives in Perth. The user's preferred name is Kit." to "Kit",
         )
         cases.forEach { (text, name) ->
             assertEquals(name, UserNameFinder().name(listOf(memory("Prefers tea"), memory(text))), "in \"$text\"")
@@ -104,5 +108,19 @@ class GreetingTests {
         val finder = UserNameFinder()
         assertNull(finder.name(emptyList()))
         assertNull(finder.name(listOf(memory("Lives in Brisbane"), memory("The dog's name is rex"))))
+    }
+
+    @Test
+    fun `a memory that names someone or something else gives no name for the user`() {
+        val cases = listOf(
+            "The user's sister is called Marta.",
+            "Has a dog called Pip",
+            "The user's dog's name is Rex.",
+            "Their manager's name is Priya",
+            "Has a brother; call him Tom",
+            "Partner goes by Sam",
+            "Works at a company called Acme",
+        )
+        cases.forEach { text -> assertNull(UserNameFinder().name(listOf(memory(text))), "in \"$text\"") }
     }
 }

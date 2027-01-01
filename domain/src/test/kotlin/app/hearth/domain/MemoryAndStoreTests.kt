@@ -102,7 +102,7 @@ class StoreTests {
     @Test
     fun `a memory that cannot be written is not kept`() = runTest {
         val disk = Disk()
-        val store = MemoryStore(disk.memories)
+        val store = MemoryStore(disk.memories).also { it.load() }
         disk.isFailing = true
         assertEquals(MemoryOutcome.Refused(MemoryRefusal.NOT_STORED), store.apply(MemoryRequest.Save("Likes tea"), isFromUser = false))
         assertTrue(store.memories.value.isEmpty())
@@ -116,7 +116,7 @@ class StoreTests {
         val gate = CompletableDeferred<Unit>()
         var saveCount = 0
         // The first write, of the memory from the other device, waits; those after it do not.
-        val store = MemoryStore(MemoryDataProvider(load = { emptyList() }, save = { if (saveCount++ == 0) gate.await() }))
+        val store = MemoryStore(MemoryDataProvider(load = { emptyList() }, save = { if (saveCount++ == 0) gate.await() })).also { it.load() }
         val arriving = launch { store.applyRemote(remembered("Drinks tea", FIRST_ID)) }
         runCurrent()
 
@@ -129,9 +129,35 @@ class StoreTests {
     }
 
     @Test
+    fun `a write that fails does not undo a change made after it, which wrote the list itself`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val written = mutableListOf<List<String>>()
+        var saveCount = 0
+        // The first write, of the memory from the other device, waits and then fails; the one after it lands.
+        val provider = MemoryDataProvider(load = { emptyList() }, save = { list ->
+            if (saveCount++ == 0) {
+                gate.await()
+                throw IOException("disk full")
+            }
+            written += list.map { it.text }
+        })
+        val store = MemoryStore(provider).also { it.load() }
+        val arriving = launch { assertFailsWith<IOException> { store.applyRemote(remembered("Drinks tea", FIRST_ID)) } }
+        runCurrent()
+
+        store.apply(MemoryRequest.Save("Lives by the sea"), isFromUser = true)
+        gate.complete(Unit)
+        arriving.join()
+
+        // What is shown is what the later write left on disk.
+        assertEquals(listOf("Drinks tea", "Lives by the sea"), store.memories.value.map { it.text })
+        assertEquals(listOf(listOf("Drinks tea", "Lives by the sea")), written)
+    }
+
+    @Test
     fun `a memory from another device that cannot be written is not kept`() = runTest {
         val disk = Disk()
-        val store = MemoryStore(disk.memories)
+        val store = MemoryStore(disk.memories).also { it.load() }
         disk.isFailing = true
 
         assertFailsWith<IOException> { store.applyRemote(remembered("Drinks tea", FIRST_ID)) }
@@ -275,7 +301,7 @@ class StoreTests {
         val directory = Files.createTempDirectory("hearth").toFile()
         try {
             val file = File(directory, "Memory/memories.json")
-            val provider = MemoryDataProvider.live(directory)
+            val provider = ListDataProvider.memories(directory)
             provider.save(listOf(Memory(MemoryId("m1"), "Likes tea", false, 1, 1)))
             assertEquals("Likes tea", provider.load().single().text)
             // Cut short, as by a full disk; then not JSON at all; then JSON of another shape.
@@ -288,7 +314,7 @@ class StoreTests {
                 assertEquals(damaged, File(directory, "Memory/memories.json.corrupt").readText())
             }
             // What is saved next leaves the copy alone, and the copy is not read back as memories.
-            val store = MemoryStore(provider)
+            val store = MemoryStore(provider).also { it.load() }
             assertTrue(store.apply(MemoryRequest.Save("Likes coffee"), isFromUser = true) is MemoryOutcome.Saved)
             assertEquals("Likes coffee", provider.load().single().text)
             assertEquals("""{"memories":[]}""", File(directory, "Memory/memories.json.corrupt").readText())

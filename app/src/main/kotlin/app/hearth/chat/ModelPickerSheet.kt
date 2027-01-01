@@ -3,16 +3,11 @@ package app.hearth.chat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ModalBottomSheet
@@ -28,8 +23,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,11 +38,14 @@ import app.hearth.domain.EffortChoiceKind
 import app.hearth.domain.ImageModelKind
 import app.hearth.domain.ServerSettings
 import app.hearth.shared.blurb
+import app.hearth.shared.customProviderName
+import app.hearth.shared.modelLabels
 import app.hearth.shared.shortName
+import app.hearth.shared.titledModelGroups
 import kotlinx.coroutines.launch
 
 /**
- * The sheet opened from the composer's model chip: the server's models to choose from, and the effort that goes
+ * The sheet opened from the composer's model chip: the server's and the cloud providers' models to choose from, and the effort that goes
  * into a reply: how hard the chosen model thinks and, where there is a search address, whether the next messages
  * are researched. While pictures are being made it lists the picture models instead, and nothing else.
  * A bottom sheet as Android draws one: a handle, the title at the leading edge, a plain list of radio buttons, and no
@@ -80,7 +76,7 @@ internal fun ModelPickerSheet(viewModel: ChatViewModel, models: List<ChatModel>,
                     close()
                 }
             } else {
-                ChatModels(models, viewModel.selectedModel) { model ->
+                ChatModels(models, viewModel.selectedModel, customProviderName(presenter.cloudProviders)) { model ->
                     Haptics.play(HapticKind.SELECTION)
                     presenter.selectModelAction(model)
                     close()
@@ -96,22 +92,32 @@ internal fun ModelPickerSheet(viewModel: ChatViewModel, models: List<ChatModel>,
     }
 }
 
-/** The models on the server, then those in the cloud, each group under its heading. */
+/**
+ * The models on the server, those it passes on to the cloud, then each cloud provider's, each group under its heading.
+ * A model that shares its short name with one from elsewhere says where it is from.
+ */
 @Composable
-private fun ChatModels(models: List<ChatModel>, selected: ChatModel?, onSelect: (ChatModel) -> Unit) {
+private fun ChatModels(models: List<ChatModel>, selected: ChatModel?, custom: String?, onSelect: (ChatModel) -> Unit) {
     if (models.isEmpty()) EmptyNote(stringResource(R.string.chat_no_model))
-    listOf(R.string.chat_local_models to models.filterNot { it.isCloud }, R.string.chat_cloud_models to models.filter { it.isCloud })
-        .filter { it.second.isNotEmpty() }
-        .forEach { (title, group) ->
+    val labels = modelLabels(models, custom)
+    titledModelGroups(models, custom)
+        .forEach { group ->
             Text(
-                stringResource(title),
+                group.title,
                 color = HearthTheme.colors.pine,
                 style = HearthTheme.type.footnoteStrong,
                 modifier = Modifier
-                    .padding(start = HearthTheme.spacing.screen, end = HearthTheme.spacing.screen, top = HearthTheme.spacing.xl, bottom = HearthTheme.spacing.xs)
+                    .padding(
+                        start = HearthTheme.spacing.screen,
+                        end = HearthTheme.spacing.screen,
+                        top = HearthTheme.spacing.xl,
+                        bottom = HearthTheme.spacing.xs,
+                    )
                     .semantics { heading() },
             )
-            ModelRows(group) { model -> ModelRow(model.displayName, model.detail(), model.id == selected?.id) { onSelect(model) } }
+            ModelRows(group.models) { model ->
+                ModelRow(labels[model.id] ?: model.displayName, model.detail(), model.id == selected?.id) { onSelect(model) }
+            }
         }
 }
 
@@ -129,7 +135,8 @@ private fun PictureModels(models: List<ImageModelKind>, selected: ImageModelKind
 @Composable
 private fun ChatModel.detail(): String = listOfNotNull(
     stringResource(R.string.model_thinks).takeIf { canThink },
-    stringResource(R.string.model_sees).takeIf { canSee },
+    // A model listed by its name alone may be sent pictures, but nothing is claimed for it.
+    stringResource(R.string.model_sees).takeIf { isKnownToSee },
     stringResource(R.string.model_searches).takeIf { canUseTools },
 ).joinToString(" · ")
 
@@ -186,7 +193,7 @@ private fun EffortField(
     val spacing = HearthTheme.spacing
     val canThink = viewModel.selectedModel?.canThink == true
     // One choice at a time: with research on, no level is marked, and choosing a level switches research off.
-    val chosen: EffortChoiceKind = if (viewModel.isResearchChosen(settings)) EffortChoiceKind.Research else EffortChoiceKind.Thinking(settings.thinkingLevel)
+    val chosen = viewModel.effortChoice(settings)
     val isResearching = chosen == EffortChoiceKind.Research
     HearthDropdownField(
         label = stringResource(R.string.model_effort),

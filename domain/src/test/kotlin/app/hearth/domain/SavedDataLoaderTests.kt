@@ -19,7 +19,26 @@ class SavedDataLoaderTests {
         val memories = MemoryStore(MemoryDataProvider(load = { readMemories() }, save = {}))
         val logged = mutableListOf<String>()
         val tasks = TaskStore(TaskDataProvider(loadAll = { emptyList() }, save = {}, delete = {}))
-        val subject = SavedDataLoader(conversations, projects, memories, tasks, log = { logged += it })
+        val read = mutableListOf<String>()
+        val prompts = promptStore(PromptDataProvider(load = { emptyList<SavedPrompt>().also { read += "prompts" } }, save = {}))
+        val subject = SavedDataLoader(conversations, projects, memories, tasks, local = mapOf("saved prompts" to { prompts.load() }), log = { logged += it })
+    }
+
+    @Test
+    fun `the small lists are read before the chats, which can be many`() = runTest {
+        val fixture = Fixture({ listOf(chat) }, { listOf(project) }, { listOf(memory) })
+        val readAtChats = mutableListOf<String>()
+        val subject = SavedDataLoader(
+            ConversationStore(ConversationDataProvider(loadAll = { emptyList<Conversation>().also { readAtChats += fixture.read } }, save = {}, delete = {})),
+            fixture.projects,
+            MemoryStore(MemoryDataProvider(load = { emptyList<Memory>().also { fixture.read += "memories" } }, save = {})),
+            fixture.tasks,
+            local = mapOf("saved prompts" to { fixture.prompts.load() }),
+        )
+
+        assertTrue(subject.load())
+
+        assertEquals(listOf("prompts", "memories"), readAtChats)
     }
 
     @Test

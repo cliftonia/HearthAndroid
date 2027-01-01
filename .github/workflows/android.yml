@@ -23,7 +23,7 @@ jobs:
 
       # The domain and data modules are plain JVM modules, so their tests are `test`; the app's are per variant.
       - name: Test, lint and build
-        run: ./gradlew :domain:test :data:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+        run: ./gradlew :domain:test :data:test :app:testDebugUnitTest :app:lintDebug detekt :app:assembleDebug
 
       - name: Upload the lint report
         if: always()

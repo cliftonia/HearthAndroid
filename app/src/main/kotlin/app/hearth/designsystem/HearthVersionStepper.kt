@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 
 /** How faint an arrow is where there is no version that way. */
 private const val DISABLED_ALPHA = 0.35f
@@ -24,7 +25,8 @@ class HearthVersionStepperLabels(val counter: String, val position: String, val 
 
 /**
  * Steps back and forth through the versions of something, with the place of the one shown between the arrows. An
- * arrow with no version its way is faded and does nothing. Each step is felt as a choice moving.
+ * arrow with no version its way is faded and does nothing, as both are while stepping is not possible ([isEnabled]).
+ * Each step is felt as a choice moving. Words too long for the room between the arrows are cut short at their end.
  */
 @Composable
 fun HearthVersionStepper(
@@ -33,16 +35,19 @@ fun HearthVersionStepper(
     hasNext: Boolean,
     onStep: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    isEnabled: Boolean = true,
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        StepperArrow(Icons.Outlined.ChevronLeft, labels.previous, hasPrevious) { onStep(-1) }
+        StepperArrow(Icons.Outlined.ChevronLeft, labels.previous, hasPrevious && isEnabled) { onStep(-1) }
         Text(
             labels.counter,
             color = HearthTheme.colors.mute,
             style = HearthTheme.type.footnote,
-            modifier = Modifier.semantics { contentDescription = labels.position },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).semantics { contentDescription = labels.position },
         )
-        StepperArrow(Icons.Outlined.ChevronRight, labels.next, hasNext) { onStep(1) }
+        StepperArrow(Icons.Outlined.ChevronRight, labels.next, hasNext && isEnabled) { onStep(1) }
     }
 }
 

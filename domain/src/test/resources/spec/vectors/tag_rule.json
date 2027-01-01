@@ -1,0 +1,608 @@
+{
+  "about": "TagRule: what is typed into the field of tags, or read as a chat's tags from a file or from another device, made into the tags the chat carries. Everything is said in Unicode scalars (code points), never in UTF-16 units or a language's rules. 1. Split the text at each separator scalar: U+002C (comma), U+000A, U+000D, U+2028, U+2029 (so CR LF gives an empty part, which is no tag). 2. For each part, in this order: (a) remove every scalar of general category Cc or Cf, except U+200C and U+200D, and except those that are White_Space (U+0009 to U+000D and U+0085), which are white space in (c); (b) normalise to NFC (removing first and then composing gives the same as composing, removing and composing again, and makes cleaning a cleaned tag change nothing); (c) replace each run of White_Space scalars (U+0009-000D, U+0020, U+0085, U+00A0, U+1680, U+2000-200A, U+2028, U+2029, U+202F, U+205F, U+3000) by one U+0020 and trim U+0020 from both ends; (d) drop every leading U+0023 (#) and U+0020, scalar by scalar; (e) keep whole characters (extended grapheme clusters) from the start while the running count of scalars stays at most 24, stopping at the first that does not fit; (f) trim U+0020 from the end; a part with nothing left is no tag. 3. The key of a tag, by which two tags are the same: map each scalar to its simple lowercase mapping (UnicodeData.txt field 13; Java Character.toLowerCase(int)), with no regard to its neighbours and no locale, EXCEPT U+0130, which stays U+0130 (Swift has only the full mapping, which for U+0130 alone is two scalars, so iOS leaves it as it is and Android must too, not make it U+0069); then normalise the key to NFC. 4. Of tags with the same key keep the first; keep at most the first 8; the order is the order typed. keys gives the key of each of tags, in order. Cleaning tags again (each as its own text) must give tags unchanged. inUse pins the list of tags in use: chats is each chat's tags; a tag is counted once for each chat that carries one with its key; its name is, of the spellings the chats use, the smallest comparing scalar values one by one (a shorter text before a longer one it begins); the list is in the order of the keys compared the same way. Compare all texts scalar by scalar (code points), never by UTF-16 units, and compare tags and keys for equality scalar by scalar too.",
+  "cases": [
+    {
+      "note": "plain",
+      "input": "work",
+      "tags": [
+        "work"
+      ],
+      "keys": [
+        "work"
+      ]
+    },
+    {
+      "note": "trimmed; the spelling is kept and the key is lowercase",
+      "input": "  Work  ",
+      "tags": [
+        "Work"
+      ],
+      "keys": [
+        "work"
+      ]
+    },
+    {
+      "note": "a run of spaces and a tab is one space",
+      "input": "home \t  lab",
+      "tags": [
+        "home lab"
+      ],
+      "keys": [
+        "home lab"
+      ]
+    },
+    {
+      "note": "a tab alone is white space, not a control to take out",
+      "input": "a\tb",
+      "tags": [
+        "a b"
+      ],
+      "keys": [
+        "a b"
+      ]
+    },
+    {
+      "note": "vertical tab, form feed and U+0085 are white space, and do not part tags",
+      "input": "a\u000bb\fc\u0085d",
+      "tags": [
+        "a b c d"
+      ],
+      "keys": [
+        "a b c d"
+      ]
+    },
+    {
+      "note": "no-break spaces collapse",
+      "input": "a\u00a0\u00a0b",
+      "tags": [
+        "a b"
+      ],
+      "keys": [
+        "a b"
+      ]
+    },
+    {
+      "note": "ideographic and em spaces collapse and are trimmed",
+      "input": "\u3000wide\u2003 space\u00a0",
+      "tags": [
+        "wide space"
+      ],
+      "keys": [
+        "wide space"
+      ]
+    },
+    {
+      "note": "the hash before a tag is dropped",
+      "input": "#recipes",
+      "tags": [
+        "recipes"
+      ],
+      "keys": [
+        "recipes"
+      ]
+    },
+    {
+      "note": "every hash and space before a tag is dropped",
+      "input": "## # recipes",
+      "tags": [
+        "recipes"
+      ],
+      "keys": [
+        "recipes"
+      ]
+    },
+    {
+      "note": "a hash inside or after stays",
+      "input": "c#",
+      "tags": [
+        "c#"
+      ],
+      "keys": [
+        "c#"
+      ]
+    },
+    {
+      "note": "the hash is dropped as a scalar, whatever follows it in its character",
+      "input": "#\ufe0f\u20e3x",
+      "tags": [
+        "\ufe0f\u20e3x"
+      ],
+      "keys": [
+        "\ufe0f\u20e3x"
+      ]
+    },
+    {
+      "note": "nothing typed",
+      "input": "",
+      "tags": [],
+      "keys": []
+    },
+    {
+      "note": "only spaces",
+      "input": "   ",
+      "tags": [],
+      "keys": []
+    },
+    {
+      "note": "only a hash",
+      "input": "#",
+      "tags": [],
+      "keys": []
+    },
+    {
+      "note": "only commas",
+      "input": ",,",
+      "tags": [],
+      "keys": []
+    },
+    {
+      "note": "parted at commas",
+      "input": "a, b,c",
+      "tags": [
+        "a",
+        "b",
+        "c"
+      ],
+      "keys": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "note": "parted at LF and CRLF",
+      "input": "first\nsecond\r\nthird",
+      "tags": [
+        "first",
+        "second",
+        "third"
+      ],
+      "keys": [
+        "first",
+        "second",
+        "third"
+      ]
+    },
+    {
+      "note": "parted at U+2028, U+2029 and a lone CR",
+      "input": "one\u2028two\u2029three\rfour",
+      "tags": [
+        "one",
+        "two",
+        "three",
+        "four"
+      ],
+      "keys": [
+        "one",
+        "two",
+        "three",
+        "four"
+      ]
+    },
+    {
+      "note": "the same tag in another case is the same tag: the first is kept",
+      "input": "work, WORK, Work",
+      "tags": [
+        "work"
+      ],
+      "keys": [
+        "work"
+      ]
+    },
+    {
+      "note": "accents count",
+      "input": "caf\u00e9, cafe",
+      "tags": [
+        "caf\u00e9",
+        "cafe"
+      ],
+      "keys": [
+        "caf\u00e9",
+        "cafe"
+      ]
+    },
+    {
+      "note": "decomposed letters are composed (NFC)",
+      "input": "cafe\u0301",
+      "tags": [
+        "caf\u00e9"
+      ],
+      "keys": [
+        "caf\u00e9"
+      ]
+    },
+    {
+      "note": "composed and decomposed are one tag",
+      "input": "caf\u00e9, cafe\u0301",
+      "tags": [
+        "caf\u00e9"
+      ],
+      "keys": [
+        "caf\u00e9"
+      ]
+    },
+    {
+      "note": "cut to 24 scalars",
+      "input": "abcdefghijklmnopqrstuvwxyz",
+      "tags": [
+        "abcdefghijklmnopqrstuvwx"
+      ],
+      "keys": [
+        "abcdefghijklmnopqrstuvwx"
+      ]
+    },
+    {
+      "note": "the space the cut leaves at the end is trimmed",
+      "input": "abcdefghijklmnopqrstuvw yz",
+      "tags": [
+        "abcdefghijklmnopqrstuvw"
+      ],
+      "keys": [
+        "abcdefghijklmnopqrstuvw"
+      ]
+    },
+    {
+      "note": "NUL is taken out",
+      "input": "no\u0000pe",
+      "tags": [
+        "nope"
+      ],
+      "keys": [
+        "nope"
+      ]
+    },
+    {
+      "note": "a scalar that turns the writing round (U+202E) is taken out",
+      "input": "abc\u202edef",
+      "tags": [
+        "abcdef"
+      ],
+      "keys": [
+        "abcdef"
+      ]
+    },
+    {
+      "note": "zero-width space, soft hyphen and U+FEFF are taken out",
+      "input": "\ufeffso\u200bft\u00adhyphen",
+      "tags": [
+        "softhyphen"
+      ],
+      "keys": [
+        "softhyphen"
+      ]
+    },
+    {
+      "note": "format scalars are taken out before the hash is looked for",
+      "input": "# \u200b#x",
+      "tags": [
+        "x"
+      ],
+      "keys": [
+        "x"
+      ]
+    },
+    {
+      "note": "taken out before composing, so an accent parted from its letter by one joins it",
+      "input": "e\u200b\u0301",
+      "tags": [
+        "\u00e9"
+      ],
+      "keys": [
+        "\u00e9"
+      ]
+    },
+    {
+      "note": "the zero-width joiner stays: an emoji made with it is kept whole",
+      "input": "\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66",
+      "tags": [
+        "\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66"
+      ],
+      "keys": [
+        "\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66"
+      ]
+    },
+    {
+      "note": "the zero-width non-joiner stays",
+      "input": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+      "tags": [
+        "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"
+      ],
+      "keys": [
+        "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"
+      ]
+    },
+    {
+      "note": "a variation selector (category Mn) stays",
+      "input": "\u2764\ufe0f",
+      "tags": [
+        "\u2764\ufe0f"
+      ],
+      "keys": [
+        "\u2764\ufe0f"
+      ]
+    },
+    {
+      "note": "24 emoji of one scalar each all fit",
+      "input": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+      "tags": [
+        "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+      ],
+      "keys": [
+        "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+      ]
+    },
+    {
+      "note": "26 emoji of one scalar each are cut to 24",
+      "input": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+      "tags": [
+        "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+      ],
+      "keys": [
+        "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+      ]
+    },
+    {
+      "note": "an emoji of 7 scalars that would cross the 24th is dropped whole",
+      "input": "abcdefghijklmnopqrst\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66",
+      "tags": [
+        "abcdefghijklmnopqrst"
+      ],
+      "keys": [
+        "abcdefghijklmnopqrst"
+      ]
+    },
+    {
+      "note": "four emoji of 7 scalars: three fit (21 scalars)",
+      "input": "\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66",
+      "tags": [
+        "\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66"
+      ],
+      "keys": [
+        "\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ud83d\udc69\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66"
+      ]
+    },
+    {
+      "note": "flags are two scalars each: twelve fit",
+      "input": "\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1",
+      "tags": [
+        "\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1"
+      ],
+      "keys": [
+        "\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1\ud83c\uddf3\ud83c\uddf1"
+      ]
+    },
+    {
+      "note": "one character of more than 24 scalars leaves no tag",
+      "input": "a\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301",
+      "tags": [],
+      "keys": []
+    },
+    {
+      "note": "each scalar is lowered alone: a capital sigma is never a final sigma, so these are two tags",
+      "input": "\u039f\u0394\u039f\u03a3, \u03bf\u03b4\u03bf\u03c2",
+      "tags": [
+        "\u039f\u0394\u039f\u03a3",
+        "\u03bf\u03b4\u03bf\u03c2"
+      ],
+      "keys": [
+        "\u03bf\u03b4\u03bf\u03c3",
+        "\u03bf\u03b4\u03bf\u03c2"
+      ]
+    },
+    {
+      "note": "U+0130 is its own key (its lowercase is two scalars), so these are three tags",
+      "input": "\u0130stanbul, i\u0307stanbul, istanbul",
+      "tags": [
+        "\u0130stanbul",
+        "i\u0307stanbul",
+        "istanbul"
+      ],
+      "keys": [
+        "\u0130stanbul",
+        "i\u0307stanbul",
+        "istanbul"
+      ]
+    },
+    {
+      "note": "sharp s is not ss; capital sharp s (U+1E9E) lowers to sharp s",
+      "input": "\u00df, SS, \u1e9e",
+      "tags": [
+        "\u00df",
+        "SS"
+      ],
+      "keys": [
+        "\u00df",
+        "ss"
+      ]
+    },
+    {
+      "note": "letters outside ASCII are lowered",
+      "input": "\u00c6ble, \u00c6BLE, \u00e6ble",
+      "tags": [
+        "\u00c6ble"
+      ],
+      "keys": [
+        "\u00e6ble"
+      ]
+    },
+    {
+      "note": "letters beyond U+FFFF are lowered as whole scalars",
+      "input": "\ud801\udc00",
+      "tags": [
+        "\ud801\udc00"
+      ],
+      "keys": [
+        "\ud801\udc28"
+      ]
+    },
+    {
+      "note": "the key is composed again after lowering: J with a caron has no composed capital, its lowercase has",
+      "input": "J\u030c, \u01f0",
+      "tags": [
+        "J\u030c"
+      ],
+      "keys": [
+        "\u01f0"
+      ]
+    },
+    {
+      "note": "nine tags: the first eight are kept",
+      "input": "a,b,c,d,e,f,g,h,i",
+      "tags": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h"
+      ],
+      "keys": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h"
+      ]
+    },
+    {
+      "note": "the eight are counted after the same tag twice is dropped",
+      "input": "a,A,b,c,d,e,f,g,h,i",
+      "tags": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h"
+      ],
+      "keys": [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+        "f",
+        "g",
+        "h"
+      ]
+    }
+  ],
+  "inUse": [
+    {
+      "note": "counted whatever the case; shown in the spelling that is smallest scalar by scalar; ordered by key",
+      "chats": [
+        [
+          "work",
+          "Garden"
+        ],
+        [
+          "garden"
+        ],
+        [],
+        [
+          "Work",
+          "boat"
+        ],
+        [
+          "work"
+        ]
+      ],
+      "expected": [
+        {
+          "name": "boat",
+          "key": "boat",
+          "count": 1
+        },
+        {
+          "name": "Garden",
+          "key": "garden",
+          "count": 2
+        },
+        {
+          "name": "Work",
+          "key": "work",
+          "count": 3
+        }
+      ]
+    },
+    {
+      "note": "ordered by scalar value, not by UTF-16 unit (which would put U+1F600 before U+FF41) and not as a language sorts",
+      "chats": [
+        [
+          "\ud83d\ude00",
+          "\uff41",
+          "\u00e9",
+          "z",
+          "Zebra",
+          "a b",
+          "ab"
+        ]
+      ],
+      "expected": [
+        {
+          "name": "a b",
+          "key": "a b",
+          "count": 1
+        },
+        {
+          "name": "ab",
+          "key": "ab",
+          "count": 1
+        },
+        {
+          "name": "z",
+          "key": "z",
+          "count": 1
+        },
+        {
+          "name": "Zebra",
+          "key": "zebra",
+          "count": 1
+        },
+        {
+          "name": "\u00e9",
+          "key": "\u00e9",
+          "count": 1
+        },
+        {
+          "name": "\uff41",
+          "key": "\uff41",
+          "count": 1
+        },
+        {
+          "name": "\ud83d\ude00",
+          "key": "\ud83d\ude00",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "note": "the spelling shown is the smallest by scalar value: a capital comes before its small letter",
+      "chats": [
+        [
+          "\u00e9t\u00e9"
+        ],
+        [
+          "\u00c9t\u00e9"
+        ],
+        [
+          "\u00c9T\u00c9"
+        ]
+      ],
+      "expected": [
+        {
+          "name": "\u00c9T\u00c9",
+          "key": "\u00e9t\u00e9",
+          "count": 3
+        }
+      ]
+    }
+  ]
+}

@@ -32,7 +32,8 @@ class CloudUsageServiceTests {
 
     @Test
     fun `the balance is asked of the cloud service itself, with the key as a bearer token`() = runBlocking {
-        val balance = service("""{"included": {"session": {"remaining_percent": 96}}, "purchased": {"balance_usd": 2.5}, "plan": "pro"}""").balance("sample-key")
+        val answer = """{"included": {"session": {"remaining_percent": 96}}, "purchased": {"balance_usd": 2.5}, "plan": "pro"}"""
+        val balance = service(answer).balance("sample-key")
 
         val request = requests.single()
         assertEquals("GET", request.method)

@@ -50,11 +50,13 @@ object ContextRoom {
         val images = request.messages.sumOf { it.images.size }
         val isOfferingTools = request.model.canUseTools && (request.isWebSearchOffered || request.isMemoryOffered)
         val isThinking = request.model.canThink && request.thinking != ThinkingLevel.OFF
-        return characters / CHARACTERS_PER_TOKEN +
-            images * TOKENS_PER_IMAGE +
+        return tokens(characters, images) +
             (if (isOfferingTools) TOKENS_FOR_TOOLS else 0) +
             (if (isThinking) TOKENS_FOR_THINKING_REPLY else TOKENS_FOR_REPLY)
     }
+
+    /** Roughly how many tokens that much text and that many pictures take up. */
+    internal fun tokens(characters: Int, images: Int = 0): Int = characters / CHARACTERS_PER_TOKEN + images * TOKENS_PER_IMAGE
 
     /**
      * The size to ask the server for, or `null` to ask for none.
@@ -92,6 +94,9 @@ internal class ContextRoomCache(
     private val contexts = mutableMapOf<Key, CompletableDeferred<ModelContext?>>()
     private val largest = mutableMapOf<Key, Int>()
 
+    /** The most tokens the model can take in; `null` when the server does not say or cannot be asked. */
+    suspend fun limit(model: ModelId, server: String): Int? = context(Key(server, model))?.limit
+
     /** The size to ask for with this request; `null` to ask for none. */
     suspend fun room(request: ChatRequest, server: String): Int? {
         if (request.model.isCloud) return null
@@ -112,14 +117,19 @@ internal class ContextRoomCache(
             }
         }
         if (isFirst) {
-            try {
-                answer.complete(describe(key.server, key.model))
-            } catch (failure: Throwable) {
-                // A server that will not describe the model is asked again with the next request; the chat goes on
-                // meanwhile at the server's own size. Only an asker that went away is not answered.
+            // A server that will not describe the model is asked again with the next request; the chat goes on
+            // meanwhile at the server's own size. Only an asker that went away is not answered.
+            suspend fun giveUp() {
                 withContext(NonCancellable) { mutex.withLock { contexts.remove(key) } }
                 answer.complete(null)
-                if (failure is CancellationException) throw failure
+            }
+            try {
+                answer.complete(describe(key.server, key.model))
+            } catch (cancelled: CancellationException) {
+                giveUp()
+                throw cancelled
+            } catch (_: Throwable) {
+                giveUp()
             }
         }
         return answer.await()

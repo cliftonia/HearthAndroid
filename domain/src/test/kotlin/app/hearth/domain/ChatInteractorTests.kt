@@ -122,7 +122,10 @@ class ChatInteractorTests {
     @Test
     fun `sources are numbered on and never repeated`() = runTest {
         val same = SearchSource("Same", "https://example.com/same", "S")
-        val fixture = Fixture(listOf(listOf(search("a")), listOf(search("b"))), results = { listOf(same, SearchSource(it.query, "https://example.com/${it.query}", "S")) })
+        val fixture = Fixture(
+            listOf(listOf(search("a")), listOf(search("b"))),
+            results = { listOf(same, SearchSource(it.query, "https://example.com/${it.query}", "S")) },
+        )
         val events = fixture.events(fixture.turn())
         val sources = events.filterIsInstance<ChatInteractor.Event.Sources>().last().sources
         assertEquals(listOf("https://example.com/same", "https://example.com/a", "https://example.com/b"), sources.map { it.url })

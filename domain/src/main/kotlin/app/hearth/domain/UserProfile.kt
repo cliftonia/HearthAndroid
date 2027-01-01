@@ -2,8 +2,9 @@ package app.hearth.domain
 
 /** Who the user is, as far as they have said: their name in full and what they like to be called. */
 class UserProfile(fullName: String = "", nickname: String = "") {
-    val fullName: String = singleLine(fullName)
-    val nickname: String = singleLine(nickname)
+    // Trimmed and on one line, so that each reads as a name wherever it is put.
+    val fullName: String = fullName.singleLine.trim()
+    val nickname: String = nickname.singleLine.trim()
 
     /** Whether neither name has been given. */
     val isEmpty: Boolean get() = fullName.isEmpty() && nickname.isEmpty()
@@ -34,9 +35,6 @@ class UserProfile(fullName: String = "", nickname: String = "") {
     override fun toString(): String = "UserProfile(fullName=$fullName, nickname=$nickname)"
 
     private companion object {
-        /** A name trimmed and on one line, so that it reads as a name wherever it is put. */
-        fun singleLine(name: String): String = name.split(TextPatterns.NEWLINES).filter { it.isNotEmpty() }.joinToString(" ").trim()
-
         fun words(name: String): List<String> = name.split(" ").filter { it.isNotEmpty() }
     }
 }

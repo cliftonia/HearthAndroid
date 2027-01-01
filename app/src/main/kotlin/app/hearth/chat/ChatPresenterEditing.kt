@@ -2,11 +2,12 @@ package app.hearth.chat
 
 import app.hearth.domain.MessageId
 import app.hearth.domain.MessageRole
+import app.hearth.domain.MessageVersions
 import kotlinx.coroutines.flow.update
 
 // Changing a message that was already sent.
 
-/** Puts a sent message back in the composer. Sending it replaces that message and everything after it. */
+/** Puts a sent message back in the composer. Sending it takes the place of that message and everything after it, which are kept as another version. */
 fun ChatPresenter.editAction(id: MessageId) = state.update { current ->
     val message = current.conversation.messages.firstOrNull { it.id == id }
     if (current.isStreaming || message == null || message.role != MessageRole.USER) {
@@ -21,9 +22,11 @@ fun ChatPresenter.cancelEditAction() = state.update {
     it.copy(editingMessageId = null, draft = "", pendingImages = emptyList(), pendingDocuments = emptyList())
 }
 
-/** Drops the message being edited, and the replies that followed it, ahead of the edited one being sent. */
-internal fun ChatPresenter.discardEditedMessages() = state.update { current ->
-    val index = current.conversation.messages.indexOfFirst { it.id == current.editingMessageId }
-    val messages = if (index >= 0) current.conversation.messages.take(index) else current.conversation.messages
-    current.copy(editingMessageId = null, conversation = current.conversation.copy(messages = messages))
+/**
+ * Sets aside the message being edited, and all that followed it, as another version of the chat, ahead of the edited
+ * one being sent.
+ */
+internal fun ChatPresenter.setAsideEditedMessages() = state.update { current ->
+    val id = current.editingMessageId ?: return@update current
+    current.copy(editingMessageId = null, conversation = MessageVersions.settingAside(id, current.conversation))
 }

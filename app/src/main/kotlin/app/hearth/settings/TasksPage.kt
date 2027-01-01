@@ -76,7 +76,13 @@ private fun TaskRow(task: ScheduledTask, presenter: SettingsPresenter) {
                 .weight(1f)
                 .clickable(role = Role.Button, onClickLabel = edit) { presenter.editTaskAction(task.id) },
         ) {
-            Text(title, color = if (task.isEnabled) colors.ink else colors.mute, style = HearthTheme.type.subhead, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                title,
+                color = if (task.isEnabled) colors.ink else colors.mute,
+                style = HearthTheme.type.subhead,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(schedule, color = colors.mute, style = HearthTheme.type.footnoteSnug)
             Text(taskModelWords(task.model), color = colors.mute, style = HearthTheme.type.captionSnug, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(lastRun, color = if (isFailed) colors.danger else colors.mute, style = HearthTheme.type.captionSnug)

@@ -14,3 +14,13 @@ fun String.clipped(limit: Int): String {
     val end = if (this[limit - 1].isHighSurrogate() && this[limit].isLowSurrogate()) limit - 1 else limit
     return substring(0, end)
 }
+
+/**
+ * At most the first [limit] whole characters (code points) of the text, so that one that takes two UTF-16 units
+ * counts once and is never cut in half: what iOS's `unicodeScalars.prefix` gives.
+ */
+fun String.firstCodePoints(limit: Int): String {
+    // A text has at most as many characters as UTF-16 units, so one no longer than the limit is passed without being counted.
+    if (length <= limit || codePointCount(0, length) <= limit) return this
+    return substring(0, offsetByCodePoints(0, limit))
+}

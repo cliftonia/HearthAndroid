@@ -56,7 +56,10 @@ class ImageGraphTests {
         assertEquals("""["10",1]""", graph.input("2", "clip").toString())
         assertEquals("""["10",2]""", graph.input("6", "vae").toString())
         assertEquals("text, watermark, low quality, deformed", graph.input("3", "text").jsonPrimitive.content)
-        assertEquals(listOf("30", "6.5", "\"dpmpp_2m\"", "\"karras\""), listOf("steps", "cfg", "sampler_name", "scheduler").map { graph.input("5", it).toString() })
+        assertEquals(
+            listOf("30", "6.5", "\"dpmpp_2m\"", "\"karras\""),
+            listOf("steps", "cfg", "sampler_name", "scheduler").map { graph.input("5", it).toString() },
+        )
         val krea = ImageGraph.create(ImageEngineDto.KREA2_TURBO, "a fox", 1024, 832, seed = 1)
         assertEquals("ModelSamplingFlux", krea.kind("13"))
         assertEquals(listOf("1.15", "0.5", "1024", "832"), listOf("max_shift", "base_shift", "width", "height").map { krea.input("13", it).toString() })
@@ -130,7 +133,8 @@ class ImageServiceTests {
     /** What takes the job, and only the job, off the server: out of the queue, then stopped by name. */
     private val cancelled = listOf("POST /queue" to """{"delete":["p1"]}""", "POST /interrupt" to """{"prompt_id":"p1"}""")
 
-    private val done = """{"p1":{"status":{"messages":[["execution_start",{}]]},"outputs":{"7":{"images":[{"filename":"a.png","subfolder":"","type":"temp"}]}}}}"""
+    private val done = """{"p1":{"status":{"messages":[["execution_start",{}]]},""" +
+        """"outputs":{"7":{"images":[{"filename":"a.png","subfolder":"","type":"temp"}]}}}}"""
 
     @Test
     fun `what the server can do is judged by the files it holds`() = runBlocking {
@@ -142,7 +146,10 @@ class ImageServiceTests {
             ),
         )
         // A checkpoint counts only in the checkpoints folder, and a model the app does not drive is passed over.
-        assertEquals(ImageServerFilesDto(listOf(ImageEngineDto.Z_IMAGE_TURBO), canEdit = true, canEnlarge = false), server.service.fetchFiles("http://host.example:8188/"))
+        assertEquals(
+            ImageServerFilesDto(listOf(ImageEngineDto.Z_IMAGE_TURBO), canEdit = true, canEnlarge = false),
+            server.service.fetchFiles("http://host.example:8188/"),
+        )
         val failure = assertFailsWith<HttpError.Status> { Server(mapOf("/models" to "<html>")).service.fetchFiles("http://host.example") }
         assertEquals("<html>", failure.body)
     }
@@ -176,7 +183,11 @@ class ImageServiceTests {
             server.service.render("http://host.example", fox)
         }
         assertEquals("out of memory", failure.detail)
-        val empty = Server(mapOf("/upload/image" to """{"name":"kept.jpg"}""", "/prompt" to """{"prompt_id":"p1"}""", "/history/p1" to """{"p1":{"outputs":{}}}"""))
+        val empty = Server(mapOf(
+            "/upload/image" to """{"name":"kept.jpg"}""",
+            "/prompt" to """{"prompt_id":"p1"}""",
+            "/history/p1" to """{"p1":{"outputs":{}}}""",
+        ))
         assertFailsWith<ImageServiceError.NoPicture> {
             empty.service.render("http://host.example", ImageJobDto.Enlarge(byteArrayOf(1), 8.3))
         }
@@ -262,7 +273,12 @@ class ImageServiceTests {
     fun `the time a picture may take is counted from when its turn comes`() = runBlocking {
         val startedAt = System.nanoTime()
         fun elapsedMillis() = (System.nanoTime() - startedAt) / 1_000_000
-        val server = Server(queued, patienceMillis = 60, waitingPatienceMillis = 10_000, changing = mapOf("/queue" to { if (elapsedMillis() < 300) waiting else running }))
+        val server = Server(
+            queued,
+            patienceMillis = 60,
+            waitingPatienceMillis = 10_000,
+            changing = mapOf("/queue" to { if (elapsedMillis() < 300) waiting else running }),
+        )
         val progress = mutableListOf<ImageProgressDto>()
         assertFailsWith<ImageServiceError.TimedOut> { server.service.render("http://host.example", fox) { progress += it } }
         // Counted from when it was queued, it would have been given up on while still waiting.
@@ -298,7 +314,10 @@ class ImageServiceTests {
 
     @Test
     fun `the record of a run is read for its picture or its error`() {
-        val history = hearthJson.decodeFromString(ComfyHistoryDto.serializer(), """{"status":{"status_str":"error","messages":[["x"],"odd",["execution_error",{}]]}}""")
+        val history = hearthJson.decodeFromString(
+            ComfyHistoryDto.serializer(),
+            """{"status":{"status_str":"error","messages":[["x"],"odd",["execution_error",{}]]}}""",
+        )
         assertNull(history.picture)
         assertNull(history.errorText)
     }
@@ -340,7 +359,8 @@ class OllamaUnloadTests {
                 val request = chain.request()
                 sent += request.url.encodedPath + " " + Buffer().also { request.body?.writeTo(it) }.readUtf8()
                 val body = if (request.url.encodedPath == "/api/ps") """{"models":[{"name":"a:latest","size":1},{"name":"b"}]}""" else "{}"
-                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("").body(body.toResponseBody("text/plain".toMediaType())).build()
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("")
+                    .body(body.toResponseBody("text/plain".toMediaType())).build()
             }.build(),
         )
         service.unloadModels("http://host.example")

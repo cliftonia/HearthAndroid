@@ -1,6 +1,8 @@
 package app.hearth.domain
 
 import java.io.IOException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +23,21 @@ class ConversationStore(internal val provider: ConversationDataProvider, private
     /** Told of every change made on this device, for sync. Never told of a private chat, nor of erasing everything. */
     var onLocalChange: (suspend (SyncLocalChange) -> Unit)? = null
 
+    /** The tags counted last, and the list of chats they were counted from. */
+    @Volatile private var countedTags: Pair<List<Conversation>, List<TagCount>>? = null
+
+    /**
+     * Every tag some chat carries, in the order of [TagRule.counts], each with the number of chats that carry it.
+     * There is no list of tags beside the chats: these are read off them, once for the chats as they stand, and kept
+     * until the list changes, since the chat list asks each time it is drawn and at each letter typed into its search.
+     */
+    val tags: List<TagCount>
+        get() {
+            val chats = state.value
+            countedTags?.takeIf { it.first === chats }?.let { return it.second }
+            return TagRule.counts(chats.map { it.tags }).also { countedTags = chats to it }
+        }
+
     /** Reads the saved conversations from disk, once, when the app starts. */
     suspend fun load() {
         state.value = provider.loadAll().sortedByDescending { it.updatedAt }
@@ -32,13 +49,18 @@ class ConversationStore(internal val provider: ConversationDataProvider, private
     /**
      * Puts the conversation at the top of the list and writes it to disk.
      *
-     * Whether it is pinned, and which project it is in, are the store's to decide once it has been saved, so a
-     * copy edited elsewhere cannot undo a pin or a move. A conversation saved for the first time keeps the project
-     * it was begun in.
+     * Whether it is pinned, which project it is in and which tags it carries are the store's to decide once it has
+     * been saved, so a copy edited elsewhere cannot undo a pin, a move or a tag. A conversation saved for the first
+     * time keeps the project it was begun in.
      */
     suspend fun save(conversation: Conversation) {
         val previous = conversation(conversation.id)
-        val kept = if (previous == null) conversation else conversation.copy(isPinned = previous.isPinned, projectId = previous.projectId, taskId = previous.taskId)
+        val kept = if (previous == null) conversation else conversation.copy(
+            isPinned = previous.isPinned,
+            projectId = previous.projectId,
+            taskId = previous.taskId,
+            tags = previous.tags,
+        )
         val saved = kept.copy(modifiedAt = SyncClock.stamp(now(), previous?.modifiedAt))
         state.value = listOf(saved) + state.value.filter { it.id != saved.id }
         provider.save(saved)
@@ -92,17 +114,72 @@ class ConversationStore(internal val provider: ConversationDataProvider, private
      * Changes a saved conversation where it stands in the list and writes it to disk. An unknown identifier is
      * ignored. If the write fails the conversation goes back to how it was, and the failure is passed on.
      */
-    private suspend fun replace(id: ConversationId, change: (Conversation) -> Conversation) {
+    internal suspend fun replace(id: ConversationId, change: (Conversation) -> Conversation) {
         val previous = conversation(id) ?: return
         val changed = change(previous).copy(modifiedAt = SyncClock.stamp(now(), previous.modifiedAt))
-        state.value = state.value.map { if (it.id == id) changed else it }
+        write(changed) { list -> list.map { if (it.id == id) changed else it } }
+        report(SyncLocalChange.Changed(SyncItemKey.conversation(id)), changed)
+    }
+
+    /**
+     * Has [place] put a changed conversation in the list and writes it to disk, as it is given. The list is changed
+     * first, so a change made while the file is written builds on this one.
+     *
+     * If the write fails the conversation goes back to how it was, at its old place, and the failure is passed on. One
+     * changed again or removed meanwhile is left as it now is: that later change has a write of its own.
+     */
+    internal suspend fun write(changed: Conversation, place: (List<Conversation>) -> List<Conversation>) {
+        val before = state.value
+        state.value = place(before)
         try {
             provider.save(changed)
         } catch (failure: IOException) {
-            state.value = state.value.map { if (it.id == id) previous else it }
+            if (conversation(changed.id) === changed) {
+                val restored = state.value.filter { it.id != changed.id }.toMutableList()
+                val index = before.indexOfFirst { it.id == changed.id }
+                if (index >= 0) restored.add(index.coerceAtMost(restored.size), before[index])
+                state.value = restored
+            }
             throw failure
         }
-        report(SyncLocalChange.Changed(SyncItemKey.conversation(id)), changed)
+    }
+
+    /**
+     * Adds chats read from an export, each in its place by date, and writes them to disk one after another.
+     *
+     * A chat whose identifier is already held is left exactly as it is: nothing here ever replaces a chat. The list
+     * changes once, when all are written, rather than once for each. Sync is told once too: a sync finds what to
+     * send by comparing every chat with what the hub holds, and sends them one at a time, so one word brings all of
+     * them up without thousands of syncs being asked for.
+     *
+     * Giving the import up, as when everything is erased, stops it before the next chat is written. Those written
+     * before that are listed, so the list still says what is on disk, and sync is told nothing.
+     *
+     * @return How many were added.
+     * @throws IOException The failure of the first chat that could not be written. Those written before it are kept
+     *   and listed, so trying again carries on from there.
+     */
+    suspend fun addImported(list: List<Conversation>): Int {
+        val stamp = SyncClock.stamp(now(), null)
+        val added = LinkedHashMap<ConversationId, Conversation>()
+        var failure: IOException? = null
+        try {
+            for (conversation in list) {
+                currentCoroutineContext().ensureActive()
+                if (conversation(conversation.id) != null || conversation.id in added) continue
+                val saved = conversation.copy(modifiedAt = stamp)
+                provider.save(saved)
+                added[saved.id] = saved
+            }
+        } catch (thrown: IOException) {
+            failure = thrown
+        } finally {
+            // The list may have changed while the files were written, so it is read now rather than before.
+            if (added.isNotEmpty()) state.value = (state.value.filter { it.id !in added } + added.values).sortedByDescending { it.updatedAt }
+        }
+        added.values.lastOrNull()?.let { report(SyncLocalChange.Changed(SyncItemKey.conversation(it.id)), it) }
+        failure?.let { throw it }
+        return added.size
     }
 
     /** Tells sync of a change, unless the conversation is private: nothing of a private chat ever leaves the device. */

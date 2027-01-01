@@ -49,7 +49,9 @@ object SyncWire {
 
     /** The name of the field that says which task filed a conversation. */
     const val TASK_ID = "taskId"
-    internal val messageFields: Set<String> = fields(MessageDto.serializer())
+
+    /** The fields of a message the app knows. */
+    val messageFields: Set<String> = fields(MessageDto.serializer())
     internal val documentFields: Set<String> = fields(DocumentDto.serializer())
 
     /** A DTO as raw JSON, in the wire form. */
@@ -58,7 +60,8 @@ object SyncWire {
     /** A DTO read from raw JSON in the wire form. Throws a `SerializationException` when it is not that shape. */
     fun <Value> fromJson(serializer: KSerializer<Value>, body: JsonObject): Value = json.decodeFromJsonElement(serializer, body)
 
-    private fun fields(serializer: KSerializer<*>): Set<String> = serializer.descriptor.let { descriptor -> (0 until descriptor.elementsCount).map(descriptor::getElementName).toSet() }
+    private fun fields(serializer: KSerializer<*>): Set<String> =
+        serializer.descriptor.let { descriptor -> (0 until descriptor.elementsCount).map(descriptor::getElementName).toSet() }
 }
 
 /**
@@ -66,7 +69,8 @@ object SyncWire {
  * the item is uploaded again (docs/WIRE_FORMAT.md, section 9).
  *
  * They are kept at three places: the top level of the body, each message (by its `id`) and each document (by its
- * `id`). Anything nested elsewhere is written whole by every client. The values are kept exactly as they came: a
+ * `id`). A message is one of the body's own or one of a branch's (`branches[].messages`), and is kept alike in
+ * either. Anything nested elsewhere is written whole by every client. The values are kept exactly as they came: a
  * number keeps its digits, so a large whole number is never rounded.
  */
 @Serializable
@@ -86,16 +90,29 @@ data class SyncUnknownFieldsDto(
         val writtenSchema = (members["schema"] as? JsonPrimitive)?.intOrNull
         if (writtenSchema != null && writtenSchema < schema) members["schema"] = JsonPrimitive(schema)
         body.forEach { (name, value) -> members.putIfAbsent(name, value) }
-        (members["messages"] as? JsonArray)?.let { list ->
-            members["messages"] = JsonArray(
-                list.map { message ->
-                    val fields = (message as? JsonObject)?.toMutableMap() ?: return@map message
-                    idOf(fields)?.let { messages[it] }?.forEach { (name, value) -> fields.putIfAbsent(name, value) }
-                    JsonObject(withDocuments(fields))
+        withMessages(members)
+        (members[BRANCHES] as? JsonArray)?.let { list ->
+            members[BRANCHES] = JsonArray(
+                list.map { branch ->
+                    val fields = (branch as? JsonObject)?.toMutableMap() ?: return@map branch
+                    JsonObject(withMessages(fields))
                 },
             )
         }
         return JsonObject(withDocuments(members))
+    }
+
+    /** The fields of a body, or of a branch, with what was kept of each of its messages put back. */
+    private fun withMessages(fields: MutableMap<String, JsonElement>): Map<String, JsonElement> {
+        val list = fields[MESSAGES] as? JsonArray ?: return fields
+        fields[MESSAGES] = JsonArray(
+            list.map { message ->
+                val messageFields = (message as? JsonObject)?.toMutableMap() ?: return@map message
+                idOf(messageFields)?.let { messages[it] }?.forEach { (name, value) -> messageFields.putIfAbsent(name, value) }
+                JsonObject(withDocuments(messageFields))
+            },
+        )
+        return fields
     }
 
     private fun withDocuments(fields: MutableMap<String, JsonElement>): Map<String, JsonElement> {
@@ -129,13 +146,17 @@ data class SyncUnknownFieldsDto(
                     if (unknown.isNotEmpty()) documents[id] = unknown
                 }
             }
-            (body["messages"] as? JsonArray)?.forEach { message ->
-                val fields = message as? JsonObject ?: return@forEach
-                val id = idOf(fields) ?: return@forEach
-                val unknown = unknown(fields, SyncWire.messageFields)
-                if (unknown.isNotEmpty()) messages[id] = unknown
-                collectDocuments(fields)
+            fun collectMessages(fields: JsonObject) {
+                (fields[MESSAGES] as? JsonArray)?.forEach { message ->
+                    val messageFields = message as? JsonObject ?: return@forEach
+                    val id = idOf(messageFields) ?: return@forEach
+                    val unknown = unknown(messageFields, SyncWire.messageFields)
+                    if (unknown.isNotEmpty()) messages[id] = unknown
+                    collectDocuments(messageFields)
+                }
             }
+            collectMessages(body)
+            (body[BRANCHES] as? JsonArray)?.forEach { branch -> (branch as? JsonObject)?.let(::collectMessages) }
             collectDocuments(body)
             return SyncUnknownFieldsDto(
                 schema = (body["schema"] as? JsonPrimitive)?.intOrNull ?: SyncWire.SCHEMA,
@@ -144,6 +165,10 @@ data class SyncUnknownFieldsDto(
                 documents = documents,
             )
         }
+
+        /** Where a body, and each of its branches, lists its messages; and where a body lists its branches. */
+        private const val MESSAGES = "messages"
+        private const val BRANCHES = "branches"
 
         /** An object's `id` in lowercase, by which it is matched; `null` if it has none that is a string. */
         private fun idOf(fields: Map<String, JsonElement>): String? =

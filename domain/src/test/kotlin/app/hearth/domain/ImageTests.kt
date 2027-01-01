@@ -120,7 +120,11 @@ class ImageTests {
         assertEquals(true, runCatching { subject(CancellationException("stopped")).make(request, settings) }.exceptionOrNull() is CancellationException)
         assertEquals(ChatError.Unreachable, runCatching { subject(IOException("down")).make(request, settings) }.exceptionOrNull())
         assertEquals(listOf("free", "free"), steps)
-        val none = ImageInteractor(ImageDataProvider(fetchCapabilities = { ImageCapabilities() }, render = { _, _, _, _ -> byteArrayOf() }, free = { steps += "free" }))
+        val none = ImageInteractor(ImageDataProvider(
+            fetchCapabilities = { ImageCapabilities() },
+            render = { _, _, _, _ -> byteArrayOf() },
+            free = { steps += "free" },
+        ))
         assertEquals(ImageError.NoModel, runCatching { none.make(request, settings) }.exceptionOrNull())
         // Nothing was started, so there is nothing to free.
         assertEquals(2, steps.size)

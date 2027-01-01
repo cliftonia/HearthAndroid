@@ -1,17 +1,22 @@
 package app.hearth.shared
 
 import app.hearth.domain.ChatError
+import app.hearth.domain.CloudFailureKind
 import app.hearth.domain.ImageError
 import app.hearth.domain.ResearchError
 import app.hearth.domain.SpeechError
 
 /** The kinds of failure the app can put into words. */
 enum class ErrorKind {
-    SERVER_NOT_CONFIGURED, NO_MODEL, UNREACHABLE, SAVE_FAILED, CHANGE_FAILED, SETTINGS_SAVE_FAILED, TASK_CHANGE_FAILED, PROJECT_SAVE_FAILED, SERVER,
+    SERVER_NOT_CONFIGURED, NO_MODEL, UNREACHABLE, SAVE_FAILED, CHANGE_FAILED, EXPORT_FAILED, SETTINGS_SAVE_FAILED, TASK_CHANGE_FAILED, PROJECT_SAVE_FAILED,
+    SERVER,
     FILES_UNREADABLE, SPEECH_NOT_CONFIGURED, SPEECH_FAILED, DICTATION_DENIED, DICTATION_UNAVAILABLE, CAMERA_DENIED,
     CAMERA_UNAVAILABLE, FILES_UNAVAILABLE,
     PICTURE_NOT_CONFIGURED, PICTURE_NO_MODEL, PICTURE_CANNOT_CHANGE, PICTURE_CANNOT_ENLARGE, PICTURE_FAILED, PICTURE_TIMED_OUT,
+    MEMORY_FULL, MEMORY_NOT_STORED, MEMORY_TIDY_NOT_SAVED,
     RESEARCH_NOT_CONFIGURED, RESEARCH_SEARCH_FAILED, RESEARCH_NOTHING_FOUND, RESEARCH_NOTHING_READABLE, RESEARCH_NOTHING_RELEVANT,
+    CLOUD_NOT_SET_UP, CLOUD_KEY_REJECTED, CLOUD_LIMIT_REACHED, CLOUD_MODEL_NOT_FOUND, CLOUD_PROVIDER_TROUBLE, CLOUD_ADDRESS_REFUSED,
+    CLOUD_UNREACHABLE, CLOUD_KEY_UNREADABLE,
 }
 
 /**
@@ -39,6 +44,8 @@ data class ErrorViewConfiguration(val kind: ErrorKind, val detail: String = "", 
         private val RETRYABLE = setOf(
             ErrorKind.SERVER, ErrorKind.UNREACHABLE, ErrorKind.SERVER_NOT_CONFIGURED, ErrorKind.PICTURE_FAILED, ErrorKind.PICTURE_TIMED_OUT,
             ErrorKind.RESEARCH_SEARCH_FAILED, ErrorKind.RESEARCH_NOTHING_FOUND, ErrorKind.RESEARCH_NOTHING_READABLE, ErrorKind.RESEARCH_NOTHING_RELEVANT,
+            // Of a cloud provider's failures, only those that may pass: a key or an address is put right in the settings.
+            ErrorKind.CLOUD_LIMIT_REACHED, ErrorKind.CLOUD_PROVIDER_TROUBLE, ErrorKind.CLOUD_UNREACHABLE, ErrorKind.CLOUD_KEY_UNREADABLE,
         )
 
         /** Sorts a failure into a kind. One the app does not know is shown in its own words, cut short. */
@@ -47,6 +54,7 @@ data class ErrorViewConfiguration(val kind: ErrorKind, val detail: String = "", 
             is ChatError.NoModelSelected -> ErrorViewConfiguration(ErrorKind.NO_MODEL)
             is ChatError.Unreachable -> ErrorViewConfiguration(ErrorKind.UNREACHABLE)
             is ChatError.Server -> ErrorViewConfiguration(ErrorKind.SERVER, error.detail.take(300))
+            is ChatError.Cloud -> ErrorViewConfiguration(cloudKind(error.kind))
             is SpeechError.ServerNotConfigured -> ErrorViewConfiguration(ErrorKind.SPEECH_NOT_CONFIGURED)
             is ImageError.ServerNotConfigured -> ErrorViewConfiguration(ErrorKind.PICTURE_NOT_CONFIGURED)
             is ImageError.NoModel -> ErrorViewConfiguration(ErrorKind.PICTURE_NO_MODEL)
@@ -60,6 +68,18 @@ data class ErrorViewConfiguration(val kind: ErrorKind, val detail: String = "", 
             is ResearchError.NothingReadable -> ErrorViewConfiguration(ErrorKind.RESEARCH_NOTHING_READABLE)
             is ResearchError.NothingRelevant -> ErrorViewConfiguration(ErrorKind.RESEARCH_NOTHING_RELEVANT)
             else -> ErrorViewConfiguration(ErrorKind.SERVER, error.message.orEmpty().take(300))
+        }
+
+        /** The kind a cloud provider's failure is put into words as. */
+        fun cloudKind(failure: CloudFailureKind): ErrorKind = when (failure) {
+            CloudFailureKind.NOT_SET_UP -> ErrorKind.CLOUD_NOT_SET_UP
+            CloudFailureKind.KEY_REJECTED -> ErrorKind.CLOUD_KEY_REJECTED
+            CloudFailureKind.LIMIT_REACHED -> ErrorKind.CLOUD_LIMIT_REACHED
+            CloudFailureKind.MODEL_NOT_FOUND -> ErrorKind.CLOUD_MODEL_NOT_FOUND
+            CloudFailureKind.PROVIDER_TROUBLE -> ErrorKind.CLOUD_PROVIDER_TROUBLE
+            CloudFailureKind.ADDRESS_REFUSED -> ErrorKind.CLOUD_ADDRESS_REFUSED
+            CloudFailureKind.UNREACHABLE -> ErrorKind.CLOUD_UNREACHABLE
+            CloudFailureKind.KEY_UNREADABLE -> ErrorKind.CLOUD_KEY_UNREADABLE
         }
     }
 }

@@ -29,7 +29,13 @@ sealed interface CloudKeyStatusKind {
 }
 
 /** What is said beneath the key: that saving failed, that the service refused the key, or that it works. */
-fun cloudKeyStatus(hasSaveFailed: Boolean, hasKey: Boolean, isLoading: Boolean, failure: CloudUsageFailureKind?, usage: CloudUsage?): CloudKeyStatusKind = when {
+fun cloudKeyStatus(
+    hasSaveFailed: Boolean,
+    hasKey: Boolean,
+    isLoading: Boolean,
+    failure: CloudUsageFailureKind?,
+    usage: CloudUsage?,
+): CloudKeyStatusKind = when {
     hasSaveFailed -> CloudKeyStatusKind.SaveFailed
     !hasKey -> CloudKeyStatusKind.Idle
     isLoading -> CloudKeyStatusKind.Checking

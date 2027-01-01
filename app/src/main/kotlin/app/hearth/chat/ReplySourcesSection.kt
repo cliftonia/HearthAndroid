@@ -86,7 +86,12 @@ internal fun ReplySourcesSection(sources: List<SourceViewConfiguration>, modifie
                 horizontalArrangement = Arrangement.spacedBy(spacing.m),
             ) {
                 Text("•", color = colors.ink, style = HearthTheme.type.reply)
-                Text(source.title, color = colors.ink, style = HearthTheme.type.reply.copy(textDecoration = TextDecoration.Underline), modifier = Modifier.weight(1f))
+                Text(
+                    source.title,
+                    color = colors.ink,
+                    style = HearthTheme.type.reply.copy(textDecoration = TextDecoration.Underline),
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }

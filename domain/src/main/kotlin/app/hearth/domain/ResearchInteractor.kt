@@ -66,7 +66,7 @@ class ResearchInteractor(
     )
 
     /** Where one run sends its requests, and how it words them. */
-    private class Run(val request: Request, val chatUrl: String, val searchUrl: String, val prompts: ResearchPromptBuilder)
+    private class Run(val request: Request, val chatUrl: String?, val searchUrl: String, val prompts: ResearchPromptBuilder)
 
     /** What a run has gathered so far, and what it has cost. */
     private class Findings {
@@ -87,7 +87,7 @@ class ResearchInteractor(
      * search, every page being fetched and every request to the model, since each is a child of the collection.
      */
     fun run(request: Request): Flow<Event> = flow {
-        val chatUrl = request.settings.ollamaUrl ?: throw ChatError.ServerNotConfigured
+        val chatUrl = request.settings.chatUrl(request.model)
         val searchUrl = request.settings.searchUrl ?: throw ResearchError.SearchNotConfigured
         val startedAt = now()
         val prompts = ResearchPromptBuilder(request.question, request.context, startedAt)
@@ -160,8 +160,9 @@ class ResearchInteractor(
                     text.append(delta.text)
                     report(Event.Text(delta.text))
                 }
-                // No tools are offered while a report is written, so there is nothing to carry out.
-                is ChatDelta.SearchRequested, is ChatDelta.MemoryRequested -> Unit
+                // No tools are offered while a report is written, so there is nothing to carry out; and a report,
+                // written over many calls, keeps no figures.
+                is ChatDelta.SearchRequested, is ChatDelta.MemoryRequested, is ChatDelta.Statistics -> Unit
             }
         }
         return text.toString()

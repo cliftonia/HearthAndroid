@@ -55,8 +55,8 @@ fun SettingsPresenter.removePhotoAction() {
 
 /**
  * Erases everything on the device, once the user has confirmed, and tells the coordinator to start afresh. Any
- * reply on its way is stopped first, so that nothing is written back after it has been erased. If something
- * could not be erased the settings stay open and say so.
+ * reply on its way is stopped first, and any file of chats being brought in is given up, so that nothing is written
+ * back after it has been erased. If something could not be erased the settings stay open and say so.
  */
 fun SettingsPresenter.eraseAction() {
     if (erasingState.value) return
@@ -66,6 +66,7 @@ fun SettingsPresenter.eraseAction() {
         try {
             stopVoicePreviewAndWait()
             dependencies.quietChat()
+            chatImporter.settle()
             dependencies.eraser.eraseAll()
             forgetServerAnswers()
             pageState.value = SettingsPageKind.MAIN

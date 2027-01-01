@@ -25,9 +25,9 @@ data class DrawerSection(val kind: DrawerSectionKind, val rows: List<DrawerRow>)
  */
 object DrawerSections {
     /**
-     * Keeps the conversations whose title or messages contain the query, and groups them by heading.
-     * Headings with nothing under them are left out. Each chat is under one heading only: a chat a scheduled task
-     * filed is under Scheduled tasks, newest first, not under its day, unless it is pinned, when it is under Pinned.
+     * Groups the conversations by heading. Headings with nothing under them are left out. Each chat is under one
+     * heading only: a chat a scheduled task filed is under Scheduled tasks, newest first, not under its day, unless
+     * it is pinned, when it is under Pinned.
      *
      * [projectId] is the project whose chats alone are wanted; `null` for every chat, in a project or not.
      * [projects] are the projects that exist. A chat is marked as being in a project only if its project is among
@@ -35,20 +35,13 @@ object DrawerSections {
      */
     fun build(
         conversations: List<Conversation>,
-        query: String,
         now: Long,
         zone: ZoneId = ZoneId.systemDefault(),
         projectId: ProjectId? = null,
         projects: List<Project> = emptyList(),
     ): List<DrawerSection> {
-        val words = query.trim()
         val known = projects.map { it.id }.toSet()
-        val matching = conversations.filter { conversation ->
-            (projectId == null || conversation.projectId == projectId) && (
-                words.isEmpty() || conversation.title.contains(words, ignoreCase = true) ||
-                    conversation.messages.any { it.text.contains(words, ignoreCase = true) }
-                )
-        }
+        val matching = conversations.filter { projectId == null || it.projectId == projectId }
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         return matching.groupBy { conversation ->
             val day = Instant.ofEpochMilli(conversation.updatedAt).atZone(zone).toLocalDate()

@@ -88,6 +88,9 @@ class HearthTypography {
     /** Headings inside lists and menus, and the language of a code block. */
     val caption = Plain.copy(fontSize = 12.sp)
 
+    /** As [caption], for who wrote the message a search found, and the words found in the line of it. */
+    val captionStrong = Plain.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+
     /** The number inside the ring that shows how much of the cloud plan is used. */
     val ring = Plain.copy(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold)
 

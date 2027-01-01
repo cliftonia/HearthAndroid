@@ -18,6 +18,9 @@ sealed class HttpError(message: String) : IOException(message) {
 
     /** The server answered properly but reported a failure of its own, in its own words. */
     class Server(val detail: String) : HttpError(detail)
+
+    /** The answer was not of the kind that was asked for, such as a page where a stream of events was expected. */
+    class InvalidResponse : HttpError("The answer could not be read")
 }
 
 /** What every service shares: one HTTP client, so connections are reused, and the way addresses are put together. */

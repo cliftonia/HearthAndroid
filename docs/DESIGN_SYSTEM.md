@@ -71,7 +71,7 @@ Serif is for the brand, titles and headings; the rest is the phone's sans-serif.
 | `subhead`, `subheadSnug`, `subheadStrong` | 15 | Row labels; multi-line text; a prominent button |
 | `callout`, `calloutSnug`, `calloutTight`, `calloutStrong` | 14 | Status lines; thinking; error text; error title |
 | `footnote`, `footnoteStrong`, `chipName`, `footnoteSnug` | 13 | Group titles and chips; the name on a chip that is a button; the model's name on the composer's chip, semibold; multi-line notices |
-| `caption`, `captionSnug` | 12 | Headings in lists and menus; the note under a card |
+| `caption`, `captionSnug`, `captionStrong` | 12 | Headings in lists and menus; the note under a card; who wrote the line beneath a chat a search found, and the words found in it |
 | `avatar`, `avatarLarge` | 17, 34 / 40 | The initials on the user's avatar: in a row; at the head of the profile page |
 | `control` | 14 | Text inside Material's buttons and menu items |
 

@@ -51,6 +51,7 @@ import app.hearth.integrations.PictureLibrary
 import app.hearth.shared.ErrorViewConfiguration
 import app.hearth.shared.errorMessage
 import app.hearth.shared.errorTitle
+import app.hearth.shared.isServerConfigured
 
 /** How far up the foot of the chat, or down its head, the paper is solid before it thins to nothing. */
 private const val FADE_SOLID_REACH = 0.6f
@@ -78,6 +79,8 @@ fun ChatScreen(
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val models by modelStore.models.collectAsStateWithLifecycle()
     val memories by presenter.memories.collectAsStateWithLifecycle()
+    // A cloud provider that is set up is something to chat with, as a chat server is.
+    val isConfigured = isServerConfigured(settings, modelStore.cloud)
     // Felt once as something goes wrong. The tap for a reply that has finished is the presenter's to give.
     HapticEffect(HapticKind.ERROR, viewModel.error) { _, new -> new != null }
     ChatLayout(
@@ -87,7 +90,7 @@ fun ChatScreen(
             // What stands in for the messages keeps to the room between the header and the composer.
             val clear = Modifier.padding(top = topPadding, bottom = bottomPadding)
             when {
-                settings.ollamaUrl == null -> Box(clear) { ConnectPrompt(presenter::settingsAction) }
+                !isConfigured -> Box(clear) { ConnectPrompt(presenter::settingsAction) }
                 viewModel.conversation.messages.isEmpty() ->
                     Box(clear) { EmptyState(chatGreeting(viewModel.conversation, settings, memories).words(), viewModel.conversation.isPrivate) }
                 else -> MessageList(
@@ -95,6 +98,7 @@ fun ChatScreen(
                     presenter,
                     canSpeak = settings.speechUrl != null,
                     pictures = pictures,
+                    models = models,
                     topPadding = topPadding,
                     bottomPadding = bottomPadding,
                 )

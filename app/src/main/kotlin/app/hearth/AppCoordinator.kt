@@ -1,41 +1,32 @@
 package app.hearth
 
-import app.hearth.canvas.CanvasLayout
 import app.hearth.canvas.CanvasPresenter
 import app.hearth.canvas.CanvasPresenterDelegate
-import app.hearth.chat.ChatPresenter
 import app.hearth.chat.ChatPresenterDelegate
 import app.hearth.chat.conversationMoved
-import app.hearth.chat.conversationsChangedRemotely
+import app.hearth.chat.followModels
 import app.hearth.chat.isWriting
-import app.hearth.chat.openNotifiedConversationAction
-import app.hearth.chat.quietAction
-import app.hearth.chat.receiveSharedAction
+import app.hearth.chat.openAction
 import app.hearth.chat.resetAction
 import app.hearth.chat.stopDictation
 import app.hearth.chat.stopSpeaking
-import app.hearth.designsystem.HearthTheme
 import app.hearth.domain.CanvasReference
 import app.hearth.domain.ConversationId
+import app.hearth.domain.MessageId
 import app.hearth.domain.ProjectId
 import app.hearth.drawer.DrawerPresenter
+import app.hearth.drawer.DrawerSearch
 import app.hearth.drawer.DrawerPresenterDelegate
 import app.hearth.lock.LockPresenter
 import app.hearth.project.ProjectOutcome
-import app.hearth.project.ProjectPresenter
 import app.hearth.project.ProjectPresenterDelegate
 import app.hearth.projectpicker.ProjectPickerPresenter
 import app.hearth.projectpicker.ProjectPickerPresenterDelegate
-import app.hearth.settings.SettingsPresenter
 import app.hearth.settings.SettingsPresenterDelegate
-import app.hearth.settings.SyncControls
-import app.hearth.settings.TaskControls
 import app.hearth.settings.scheduleTaskAction
 import app.hearth.settings.tasksPageAction
 import app.hearth.shared.UndoPresenter
-import app.hearth.sync.AppSync
-import app.hearth.sync.TaskChatNotifier
-import app.hearth.voice.VoicePresenter
+import app.hearth.tags.TagsPresenter
 import app.hearth.voice.VoicePresenterDelegate
 import app.hearth.voice.closedAction
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +36,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,25 +43,19 @@ import kotlinx.coroutines.withContext
 /** The screens that can fill the window. The chat list is not one: it opens over, or sits beside, the chat. */
 enum class Screen { CHAT, SETTINGS, VOICE }
 
-/** The sheets that have to do with projects. Only one shows at a time, and one may give way to the other. */
-enum class ProjectSheetKind {
-    /** The sheet that makes or edits a project. */
-    EDITOR,
-
-    /** The sheet that chooses a project for a chat. */
-    PICKER,
-}
-
 /**
  * Owns the presenters and decides which screen is showing.
  *
  * Presenters never speak to each other. Each tells the coordinator what the user asked for through its
  * delegate, and the coordinator calls whichever presenter must act on it.
+ *
+ * How the presenters are made is in `AppCoordinatorPresenters.kt`, and what the window and the rest of the phone ask
+ * of the coordinator in `AppCoordinatorWindow.kt`, which is why some of the state here is `internal`.
  */
 class AppCoordinator(
     dependencies: AppDependencies,
     // The app's own scope, so that a reply keeps streaming while the screen is rotated or in the background.
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    internal val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) : ChatPresenterDelegate,
     DrawerPresenterDelegate,
     SettingsPresenterDelegate,
@@ -79,17 +63,18 @@ class AppCoordinator(
     ProjectPresenterDelegate,
     ProjectPickerPresenterDelegate,
     CanvasPresenterDelegate {
-    private val screenState = MutableStateFlow(Screen.CHAT)
-    private val drawerState = MutableStateFlow(false)
-    private val projectSheetState = MutableStateFlow<ProjectSheetKind?>(null)
+    internal val screenState = MutableStateFlow(Screen.CHAT)
+    internal val drawerState = MutableStateFlow(false)
+    internal val projectSheetState = MutableStateFlow<ProjectSheetKind?>(null)
     private val sideList = dependencies.sideList
     private val sideListState = MutableStateFlow(true)
     private val canvasState = MutableStateFlow(false)
-    private val readyState = MutableStateFlow(false)
+    internal val readyState = MutableStateFlow(false)
+    internal val tourState = MutableStateFlow(false)
 
     /** Whether the window is wide enough for the chat list to sit beside the chat, and how wide it is in dp. Only the root view can tell. */
-    private var isWide = false
-    private var windowWidth = 0f
+    internal var isWide = false
+    internal var windowWidth = 0f
     val screen: StateFlow<Screen> = screenState.asStateFlow()
 
     /**
@@ -97,6 +82,9 @@ class AppCoordinator(
      * addresses all come from them, and a first frame drawn from the defaults would be wrong.
      */
     val isReady: StateFlow<Boolean> = readyState.asStateFlow()
+
+    /** Whether the welcome tour is up, over the chat or over the settings. */
+    val isTourShown: StateFlow<Boolean> = tourState.asStateFlow()
 
     /** Whether the chat list should be open as a drawer. It has no meaning on a wide screen, where the list sits beside the chat. */
     val isDrawerOpen: StateFlow<Boolean> = drawerState.asStateFlow()
@@ -107,7 +95,7 @@ class AppCoordinator(
      */
     val isSideListShown: StateFlow<Boolean> = sideListState.asStateFlow()
 
-    /** The project sheet that is showing, if one is. One value drives both, so that the picker can give way to the editor. */
+    /** The sheet that is showing, if one is (`ProjectSheetKind`). One value drives them all, so that the picker can give way to the editor. */
     val projectSheet: StateFlow<ProjectSheetKind?> = projectSheetState.asStateFlow()
 
     /**
@@ -122,8 +110,10 @@ class AppCoordinator(
     private val syncStore = dependencies.syncStore
     private val cloudUsageStore = dependencies.cloudUsageStore
     private val savedData = dependencies.savedData
+    internal val meaningSearch = dependencies.meaningSearch
     val modelStore = dependencies.modelStore
     val attachments = dependencies.attachments
+    val projectFiles = dependencies.projectFiles
     val pictures = dependencies.pictures
     val profilePhotos = dependencies.profilePhotos
 
@@ -132,36 +122,14 @@ class AppCoordinator(
     val cameraLeave = dependencies.cameraLeave
 
     /** Whether the app's window is in front of the user. Only the window can tell. */
-    private var isOnScreen = false
+    internal var isOnScreen = false
 
     /** Holds the latest delete back while its snackbar offers to undo it. */
     val undo = UndoPresenter()
 
     val lock = LockPresenter(isLockEnabled = { settingsStore.settings.value.isLockEnabled }, onLock = ::quieten)
 
-    val chat = ChatPresenter(
-        scope,
-        ChatPresenter.Dependencies(
-            chat = dependencies.chat,
-            speech = dependencies.speech,
-            image = dependencies.image,
-            research = dependencies.research,
-            dictation = dependencies.dictation,
-            notifications = dependencies.notifications,
-            pictureWords = dependencies.pictureWords,
-            noticeWords = dependencies.noticeWords,
-            encodePicture = dependencies.pictures::jpegBase64,
-            settingsStore = dependencies.settingsStore,
-            modelStore = dependencies.modelStore,
-            conversationStore = dependencies.conversationStore,
-            memoryStore = dependencies.memoryStore,
-            projectStore = dependencies.projectStore,
-            cloudUsageStore = dependencies.cloudUsageStore,
-            isLocked = { lock.isLocked.value },
-            isOnScreen = { isOnScreen },
-            undo = undo,
-        ),
-    )
+    val chat = dependencies.chatPresenter(scope, undo, isLocked = { lock.isLocked.value }, isOnScreen = { isOnScreen })
 
     /** The canvas reads the open chat through closures, and is told nothing else of the chat screen. */
     val canvas = CanvasPresenter(
@@ -170,72 +138,24 @@ class AppCoordinator(
     )
 
     /** Sync as the app lives with it: when it runs, what it tells the chat, and the phone's background job. */
-    private val sync = AppSync(
-        scope,
-        dependencies.syncStore,
-        dependencies.syncHooks,
-        runSync = dependencies.runSync,
-        scheduleBackgroundJob = dependencies.backgroundSync,
-        taskNotifier = TaskChatNotifier(
-            dependencies.notifications,
-            isEnabled = { settingsStore.settings.value.isTaskNotificationsEnabled },
-            isOnScreen = { isOnScreen },
-            isLockEnabled = { settingsStore.settings.value.isLockEnabled },
-            brand = dependencies.noticeWords.brand,
-            replyReady = dependencies.noticeWords.replyReady,
-        ),
-    )
+    internal val sync = dependencies.appSync(scope, isOnScreen = { isOnScreen })
     val drawer = DrawerPresenter(
         scope,
         dependencies.conversationStore,
         dependencies.projectStore,
         undo,
         saveFolds = dependencies.drawerFolds.save,
+        search = DrawerSearch.live(related = dependencies.meaningSearch::related),
+        isOnScreen = { if (isWide) sideListState.value else drawerState.value },
     )
     private val loadDrawerFolds = dependencies.drawerFolds.load
-    val project = ProjectPresenter(scope, dependencies.projectStore, dependencies.conversationStore, dependencies.projects)
+    val project = dependencies.projectPresenter(scope)
     val projectPicker = ProjectPickerPresenter(scope, dependencies.projectStore, dependencies.conversationStore)
-    val settings = SettingsPresenter(
-        scope,
-        SettingsPresenter.Dependencies(
-            settingsStore = dependencies.settingsStore,
-            modelStore = dependencies.modelStore,
-            memoryStore = dependencies.memoryStore,
-            profileStore = dependencies.profileStore,
-            cloudUsageStore = dependencies.cloudUsageStore,
-            speech = dependencies.speech,
-            image = dependencies.image,
-            eraser = dependencies.eraser,
-            notifications = dependencies.notifications,
-            quietChat = { chat.quietAction() },
-            tasks = TaskControls(dependencies.taskStore),
-            sync = SyncControls(
-                store = dependencies.syncStore,
-                syncNow = { sync.syncNow() },
-                check = { url, token -> dependencies.sync.check(url, token) },
-            ),
-            undo = undo,
-        ),
-    )
-    val voice = VoicePresenter(
-        scope,
-        VoicePresenter.Dependencies(
-            dictation = dependencies.voice.dictation,
-            speech = dependencies.voice.speech,
-            camera = dependencies.camera,
-            settings = { settingsStore.settings.value },
-            modelName = { chat.viewModel.value.selectedModel?.displayName.orEmpty() },
-            modelCanSee = { chat.viewModel.value.selectedModel?.canSee == true },
-            // The picture is shrunk as an attached photo is, and goes with the words as one.
-            prepareFrame = dependencies.attachments::frame,
-            // The chat keeps a failed turn's error for its own screen, which is behind this one; the voice says it too.
-            runTurn = { words, frame, onDelta ->
-                chat.submitSpoken(words, listOfNotNull(frame), onDelta)
-                chat.viewModel.value.error == null
-            },
-            stopTurn = { chat.stopAndWait() },
-        ),
-    )
+    val tags = TagsPresenter(scope, dependencies.conversationStore)
+    val settings = dependencies.settingsPresenter(scope, undo, chat, sync)
+    val voice = dependencies.voicePresenter(scope, chat)
+    val tour = dependencies.tourPresenter(this)
+    private val hasSeenTour = dependencies.tour.hasSeenTour
 
     /** Wires each presenter back to the coordinator and loads what was saved. Called once, as the app starts. */
     fun start() {
@@ -246,7 +166,11 @@ class AppCoordinator(
         project.delegate = this
         projectPicker.delegate = this
         canvas.delegate = this
-        sync.connect(isWriting = { chat.isWriting(it) }, conversationsChangedRemotely = { chat.conversationsChangedRemotely(it) })
+        tour.delegate = tourDelegate()
+        connectTags()
+        sync.connect(isWriting = { chat.isWriting(it) }, conversationsChangedRemotely = { chatsChangedRemotely(it) })
+        connectMeaningSearch()
+        scope.launch { chat.followModels() }
         scope.launch { load() }
         // The canvas follows the chat: a reply as it is written, and its piece going when the chat is changed.
         scope.launch {
@@ -264,108 +188,27 @@ class AppCoordinator(
      */
     private suspend fun load() {
         settingsStore.load()
+        meaningSearch.settingsLoaded()
         syncStore.load()
         cloudUsageStore.load()
+        modelStore.cloud.load()
         sync.followSwitch()
         sideListState.value = !withContext(Dispatchers.IO) { sideList.isHidden() }
         drawer.restoreFoldsAction(withContext(Dispatchers.IO) { loadDrawerFolds() })
         lock.settingsLoadedAction()
         readyState.value = true
-        sync.savedDataLoaded(savedData.load())
+        val isLoaded = savedData.load()
+        sync.savedDataLoaded(isLoaded)
+        // With the saved chats and projects read, what is not yet read for searching by meaning can be. Not when they
+        // could not all be read: a reading lets go of every chat and file it is not shown.
+        if (isLoaded) meaningSearch.savedDataLoaded()
+        meaningSearch.refresh()
+        startTour(hasSeenTour)
         chat.refreshModelsAction()
     }
 
-    /** One sync for the phone's background job, made only once the saved data has all been read. */
-    suspend fun backgroundSync() = sync.backgroundPass()
-
-    /** Runs [action] once the settings have been read: at once if they have, otherwise as soon as they are. */
-    fun whenReady(action: () -> Unit) {
-        if (readyState.value) {
-            action()
-        } else {
-            scope.launch {
-                readyState.first { it }
-                action()
-            }
-        }
-    }
-
-    /** The drawer was opened or closed by hand. */
-    fun drawerChanged(isOpen: Boolean) {
-        drawerState.value = isOpen
-    }
-
-    /** The window became wide enough for the chat list to sit beside the chat, or stopped being so, or changed its [width] in dp. */
-    fun widthChanged(isWide: Boolean, width: Float) {
-        this.isWide = isWide
-        windowWidth = width
-    }
-
-    /** The columns a wide window is cut into, as the root view draws them and as the chat list's button reckons with them. */
-    fun columns(width: Float, isSideListShown: Boolean, isCanvasOpen: Boolean): CanvasLayout.Columns = CanvasLayout.columns(
-        totalWidth = width,
-        isSideListShown = isSideListShown,
-        isCanvasOpen = isCanvasOpen,
-        sideListWidth = HearthTheme.sizes.drawerWidth.value,
-        minimumColumnWidth = HearthTheme.sizes.canvasColumnMinWidth.value,
-    )
-
-    /** The app's window came in front of the user, or went from in front of them. */
-    fun foregroundChanged(isOnScreen: Boolean) {
-        val cameBack = isOnScreen && !this.isOnScreen
-        this.isOnScreen = isOnScreen
-        if (cameBack) sync.appBecameActive()
-        if (!isOnScreen) {
-            // The app may be closed at any moment from here, so a delete waiting to be undone is carried out now.
-            undo.commitAction()
-            sync.appWentToBackground()
-            // Without the lock nothing else stops a voice conversation, which would go on listening unseen.
-            if (screenState.value == Screen.VOICE) voice.backgroundedAction()
-        }
-    }
-
-    /** Goes straight to a chat, as a tapped notification asks. While the app is locked the chat opens behind the lock. */
-    fun openConversation(id: ConversationId) {
-        if (screenState.value == Screen.SETTINGS) settings.doneAction()
-        showChat()
-        scope.launch { chat.openNotifiedConversationAction(id) }
-    }
-
-    /**
-     * Opens the voice conversation. Asked for from outside the app, as by the shortcut, it opens muted:
-     * the microphone is not used until the user taps.
-     */
-    fun startVoice(isFromOutside: Boolean = false) {
-        if (settingsStore.settings.value.speechUrl == null) return
-        closeCanvas()
-        voice.startsMuted = isFromOutside
-        chat.stopAction()
-        drawerState.value = false
-        projectSheetState.value = null
-        screenState.value = Screen.VOICE
-    }
-
-    /** Opens the app on a fresh chat, as its widget asks. */
-    fun startNewChat() {
-        showChat()
-        chat.newChatAction()
-    }
-
-    /**
-     * Takes in what another app shared: words and links as they are, photos and files by their addresses. It all
-     * lands in the composer of the open chat, and nothing is sent until the user sends it.
-     */
-    fun receiveShared(text: String, addresses: List<String>) {
-        if (text.isEmpty() && addresses.isEmpty()) return
-        showChat()
-        scope.launch {
-            val shared = attachments.shared(addresses)
-            chat.receiveSharedAction(text, shared.images, shared.documents, shared.unreadableCount)
-        }
-    }
-
     /** Brings the chat to the front, putting away whatever was over it. */
-    private fun showChat() {
+    internal fun showChat() {
         if (screenState.value == Screen.VOICE) quietenVoice()
         closeCanvas()
         drawerState.value = false
@@ -385,7 +228,7 @@ class AppCoordinator(
     }
 
     /** Puts the canvas away, if it is open. */
-    private fun closeCanvas() {
+    internal fun closeCanvas() {
         if (canvasState.value) canvas.closeAction()
     }
 
@@ -457,8 +300,8 @@ class AppCoordinator(
         screenState.value = Screen.CHAT
     }
 
-    override fun drawerPresenterDidSelect(id: ConversationId) {
-        chat.selectConversationAction(id)
+    override fun drawerPresenterDidSelect(id: ConversationId, messageId: MessageId?) {
+        chat.openAction(id, messageId)
         drawerState.value = false
     }
 
@@ -521,6 +364,8 @@ class AppCoordinator(
         settings.tasksPageAction()
         showSettings()
     }
+
+    override fun settingsPresenterDidRequestTour() = showTourFromSettings()
 
     override fun settingsPresenterDidFinish() {
         screenState.value = Screen.CHAT

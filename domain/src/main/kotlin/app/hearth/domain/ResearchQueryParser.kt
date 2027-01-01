@@ -77,7 +77,7 @@ class ResearchQueryParser {
     }
 
     /** A query on one line, without list markers, quotes or trailing commas, and of a searchable length. */
-    private fun tidied(query: String): String = query.split(TextPatterns.NEWLINES).filter { it.isNotEmpty() }.joinToString(" ")
+    private fun tidied(query: String): String = query.singleLine
         .trim()
         .replace(TextPatterns.LIST_MARKER, "")
         .trim { it in WRAPPING }

@@ -14,7 +14,11 @@ class UndoPresenterTests {
         val events = mutableListOf<String>()
         val subject = UndoPresenter()
 
-        fun hold(name: String) = subject.hold(UndoTarget.Chat(ConversationId(name)), commit = { events += "deleted $name" }, restore = { events += "restored $name" })
+        fun hold(name: String) = subject.hold(
+            UndoTarget.Chat(ConversationId(name)),
+            commit = { events += "deleted $name" },
+            restore = { events += "restored $name" },
+        )
     }
 
     @Test

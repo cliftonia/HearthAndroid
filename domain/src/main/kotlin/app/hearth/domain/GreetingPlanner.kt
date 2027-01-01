@@ -73,7 +73,14 @@ class GreetingPlanner {
     }
 }
 
-/** Looks for the user's name among what is remembered about them, for when they have not given it in their profile. */
+/**
+ * Looks for the user's name among what is remembered about them, for when they have not given it in their profile.
+ *
+ * A name is taken only from a memory that is plainly about the user: one in their own words ("my name is", "call
+ * me"), one that names the user as its subject ("the user's name is", "the user is called"), or one that leaves
+ * the subject out, as memories often do ("Goes by Alex"). A memory about anyone or anything else, such as "The
+ * user's sister is called Marta" or "Has a dog called Pip", gives no name: greeting the user by it would be wrong.
+ */
 class UserNameFinder {
     /** The first name found, from the memories in the order given; `null` when none says one. */
     fun name(memories: List<Memory>): String? {
@@ -88,13 +95,25 @@ class UserNameFinder {
     }
 
     private companion object {
-        /** How a memory is likely to say the name. The name itself is one or two capitalised words. */
+        /** The name itself: one or two capitalised words. */
+        const val NAME = "\\s+([A-Z][\\p{L}'-]+(?:\\s[A-Z][\\p{L}'-]+)?)"
+
+        /** Where a sentence about the user begins: at the memory's start, or after the end of a sentence before it. */
+        const val OPENING = "(?:^|[.;!?]\\s)\\s*"
+
+        /** What may stand between a user left out or named and the name: "is called", "goes by", "likes to be called". */
+        const val CALLED_BY =
+            "(?:is\\s+(?:called|named)|(?:(?:likes|prefers|wants|asked)\\s+to\\s+)?(?:go(?:es)?\\s+by|be\\s+called))"
+
+        /**
+         * How a memory is likely to say the name: in the user's own words wherever they stand, and otherwise only
+         * where the user, named or left out, is the one the sentence is about.
+         */
         val PATTERNS = listOf(
-            Regex(
-                "(?i:\\bmy name is|\\bname is|\\bis called|\\bis named|\\bgo(?:es)? by|\\bcall (?:me|them|him|her))" +
-                    "\\s+([A-Z][\\p{L}'-]+(?:\\s[A-Z][\\p{L}'-]+)?)",
-            ),
-            Regex("(?i:\\bname:)\\s*([A-Z][\\p{L}'-]+)"),
+            Regex("(?i:\\bmy name is|\\bcall me|\\bI go by|\\bI am called|\\bI'm called)$NAME"),
+            Regex("$OPENING(?i:(?:the\\s+)?user['’]s\\s+(?:(?:first|given|preferred|nick)\\s*)?name\\s+is)$NAME"),
+            Regex("$OPENING(?i:(?:(?:the\\s+)?user\\s+)?$CALLED_BY)$NAME"),
+            Regex("$OPENING(?i:name:)\\s*([A-Z][\\p{L}'-]+)"),
         )
     }
 }

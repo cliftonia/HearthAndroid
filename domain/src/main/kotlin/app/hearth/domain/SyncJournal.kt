@@ -20,12 +20,25 @@ data class SyncJournal(
     internal val unknownFields: Map<SyncItemKey, SyncUnknownFieldsDto> = emptyMap(),
     /** When the last sync finished, in milliseconds since 1970. */
     val lastSyncedAt: Long? = null,
+    /**
+     * The projects whose files were too large for the hub to take. Each is kept on this device as it is, whatever
+     * another device sends of it, until the hub takes a version of it from here.
+     */
+    val keptHere: Set<SyncItemKey> = emptySet(),
+    /**
+     * For each item this hub refused as too large, the version it refused. Until the item changes it is not built
+     * and sent again, at this launch or a later one. It goes with the mark in [keptHere], and also with the hub: the
+     * next one is asked afresh.
+     */
+    val refused: Map<SyncItemKey, SyncStamp> = emptyMap(),
 ) {
     /**
      * Forgets everything that belongs to one hub, as when the address changes or the hub was started afresh.
-     * Deletions still to send are kept: they are as true of the next hub as of the last.
+     * Deletions still to send are kept: they are as true of the next hub as of the last. So are the projects kept
+     * here for their size, which stay so until a hub takes them; which versions the last hub refused is forgotten.
      */
-    fun forgettingHub(): SyncJournal = copy(hubId = null, cursor = 0, seen = emptyMap(), unknownFields = emptyMap(), lastSyncedAt = null)
+    fun forgettingHub(): SyncJournal =
+        copy(hubId = null, cursor = 0, seen = emptyMap(), unknownFields = emptyMap(), lastSyncedAt = null, refused = emptyMap())
 
     internal fun encoded(): String = SyncJournalFile(
         installId = installId,
@@ -35,6 +48,8 @@ data class SyncJournal(
         tombstones = tombstones.entries.associate { (key, stamp) -> key.path to stamp.file() },
         unknownFields = unknownFields.mapKeys { it.key.path },
         lastSyncedAt = lastSyncedAt,
+        keptHere = keptHere.map { it.path }.sorted(),
+        refused = refused.entries.associate { (key, stamp) -> key.path to stamp.file() },
     ).let { syncFileJson.encodeToString(SyncJournalFile.serializer(), it) }
 
     internal companion object {
@@ -51,6 +66,8 @@ data class SyncJournal(
                 tombstones = file.tombstones.byKey { it.stamp() },
                 unknownFields = file.unknownFields.byKey { it },
                 lastSyncedAt = file.lastSyncedAt,
+                keptHere = file.keptHere.mapNotNull(SyncItemKey::fromPath).toSet(),
+                refused = file.refused.byKey { it.stamp() },
             )
         }
     }
@@ -66,6 +83,8 @@ private data class SyncJournalFile(
     val tombstones: Map<String, StampFile> = emptyMap(),
     val unknownFields: Map<String, SyncUnknownFieldsDto> = emptyMap(),
     val lastSyncedAt: Long? = null,
+    val keptHere: List<String> = emptyList(),
+    val refused: Map<String, StampFile> = emptyMap(),
 )
 
 @Serializable

@@ -1,6 +1,7 @@
 package app.hearth.domain
 
 import app.hearth.data.HttpError
+import app.hearth.data.SyncChangesDto
 import app.hearth.data.SyncEnvelopeDto
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
@@ -55,6 +56,7 @@ class SyncInteractor(
         val url = stores.sync.settings.value.hubUrl ?: throw SyncError(SyncFailureKind.NotConfigured)
         val token = stores.sync.token()
         try {
+            adoptNewlyKnownFields()
             pull(url, token)
             val tooLarge = push(url, token)
             stopIfHubChanged(url)
@@ -93,51 +95,65 @@ class SyncInteractor(
         var applied = 0
         // Everything already on a hub arrives at once on first contact, which is no moment to announce any of it.
         var isFirstContact = stores.sync.journal.cursor == 0L
-        while (true) {
+        var isLastPage = false
+        while (!isLastPage) {
             val cursor = stores.sync.journal.cursor
             val page = provider.changes(url, token, cursor)
             currentCoroutineContext().ensureActive()
             stopIfHubChanged(url)
             val known = stores.sync.journal.hubId
-            if (page.hubId != known && !(known == null && cursor == 0L)) {
+            val isSameHub = page.hubId == known || (known == null && cursor == 0L)
+            if (isSameHub) {
+                val taken = take(page, cursor, url, announcesTaskChats = !isFirstContact)
+                applied += taken.changed.size
+                isLastPage = taken.isLast
+            } else {
                 // Another hub, or this one started afresh: start again from nothing, as on first contact.
                 log("The hub's database changed; syncing from the start")
                 stores.sync.updateJournal { it.forgettingHub() }
                 isFirstContact = true
-                continue
             }
-            stores.sync.updateJournal { it.copy(hubId = page.hubId) }
-            if (page.unreadable > 0) log("Passed over ${page.unreadable} changes that could not be read")
-            val plan = planner.plan(page, cursor) { localState(it) }
-            val held = stores.conversations.conversations.value.map { it.id }.toSet()
-            val changed = mutableSetOf<SyncItemKey>()
-            var heldAt: Long? = null
-            for (envelope in page.items) {
-                stopIfHubChanged(url)
-                // The page was weighed before any of it was applied, and applying takes time: a copy changed, or
-                // begun to be written, since then is weighed again as its turn comes.
-                val decision = decide(envelope)
-                if (decision == SyncPlanner.PullDecision.LATER && heldAt == null) heldAt = envelope.seq - 1
-                val applied = carryOut(decision, envelope)
-                applied?.let(changed::add)
-                // A chat begun to be written while its received copy was read was left alone, and waits like any other.
-                if (decision == SyncPlanner.PullDecision.APPLY && applied == null && heldAt == null &&
-                    decide(envelope) == SyncPlanner.PullDecision.LATER
-                ) {
-                    heldAt = envelope.seq - 1
-                }
-            }
-            applied += changed.size
-            // The cursor stays before an item that must now wait, as it does before one the plan put off.
-            val next = heldAt?.let { minOf(plan.cursor, maxOf(it, cursor)) } ?: plan.cursor
-            stores.sync.updateJournal { it.copy(cursor = next) }
-            stores.sync.persistJournal()
-            if (changed.isNotEmpty()) didApplyRemote(changed)
-            val taskChats = newTaskChats(changed, held)
-            if (!isFirstContact && taskChats.isNotEmpty()) didReceiveTaskChats(taskChats)
-            if (!page.hasMore || plan.isHeldBack || heldAt != null) break
         }
         log("Pulled changes; applied $applied")
+    }
+
+    /** What taking one page of changes came to: what it changed here, and whether to stop asking for more. */
+    private class TakenPage(val changed: Set<SyncItemKey>, val isLast: Boolean)
+
+    /** Applies one page of changes, moves the cursor past what was applied and tells the app what changed. */
+    private suspend fun take(page: SyncChangesDto, cursor: Long, url: String, announcesTaskChats: Boolean): TakenPage {
+        stores.sync.updateJournal { it.copy(hubId = page.hubId) }
+        if (page.unreadable > 0) log("Passed over ${page.unreadable} changes that could not be read")
+        val plan = planner.plan(page, cursor) { localState(it) }
+        val held = stores.conversations.conversations.value.map { it.id }.toSet()
+        val changed = mutableSetOf<SyncItemKey>()
+        val heldAt = applyItems(page, url, changed)
+        // The cursor stays before an item that must now wait, as it does before one the plan put off.
+        val next = heldAt?.let { minOf(plan.cursor, maxOf(it, cursor)) } ?: plan.cursor
+        stores.sync.updateJournal { it.copy(cursor = next) }
+        stores.sync.persistJournal()
+        if (changed.isNotEmpty()) didApplyRemote(changed)
+        val taskChats = newTaskChats(changed, held)
+        if (announcesTaskChats && taskChats.isNotEmpty()) didReceiveTaskChats(taskChats)
+        return TakenPage(changed, isLast = !page.hasMore || plan.isHeldBack || heldAt != null)
+    }
+
+    /** Carries out a page's changes in order, noting in [changed] what each changed here. Where the cursor must wait, if anywhere. */
+    private suspend fun applyItems(page: SyncChangesDto, url: String, changed: MutableSet<SyncItemKey>): Long? {
+        var heldAt: Long? = null
+        for (envelope in page.items) {
+            stopIfHubChanged(url)
+            // The page was weighed before any of it was applied, and applying takes time: a copy changed, or
+            // begun to be written, since then is weighed again as its turn comes.
+            val decision = decide(envelope)
+            if (decision == SyncPlanner.PullDecision.LATER && heldAt == null) heldAt = envelope.seq - 1
+            val applied = carryOut(decision, envelope)
+            applied?.let(changed::add)
+            // A chat begun to be written while its received copy was read was left alone, and waits like any other.
+            val wasLeftAlone = decision == SyncPlanner.PullDecision.APPLY && applied == null
+            if (wasLeftAlone && heldAt == null && decide(envelope) == SyncPlanner.PullDecision.LATER) heldAt = envelope.seq - 1
+        }
+        return heldAt
     }
 
     /** What to do with a received version, given what is held here at this moment. A kind this app does not sync is passed over. */

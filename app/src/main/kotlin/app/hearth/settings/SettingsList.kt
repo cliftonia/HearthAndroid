@@ -10,7 +10,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -24,6 +23,8 @@ import app.hearth.designsystem.HearthSegmentedChoice
 import app.hearth.designsystem.HearthTheme
 import app.hearth.shared.withoutHeldMemory
 import app.hearth.domain.Appearance
+import app.hearth.domain.CloudProviderKind
+import app.hearth.domain.CloudProviderStore
 import app.hearth.domain.ServerSettings
 import app.hearth.integrations.hasVibrator
 import app.hearth.shared.UnlockMethodKind
@@ -43,6 +44,7 @@ internal fun SettingsList(
     unlockMethod: UnlockMethodKind,
 ) {
     ProfileCard(settings.profile, avatar, presenter)
+    HearthCard { HearthPageRow(stringResource(R.string.tour_settings_row), stringResource(R.string.tour_settings_row_detail), presenter::tourAction) }
     ChatsGroup(settings, presenter)
     HearthCard(stringResource(R.string.settings_group_voice_pictures)) {
         val voice = voiceRowStatus(settings)
@@ -62,26 +64,41 @@ internal fun SettingsList(
     }
     AppearanceGroup(settings, presenter, authenticate, unlockMethod)
     ServersGroup(presenter)
+    ImportSection(presenter.chatImporter)
     EraseSection(presenter)
 }
 
-/** Memory, follow-up questions, web search and the scheduled tasks. */
+/** Memory, the saved prompts, the personas, follow-up questions, web search, search by meaning and the scheduled tasks. */
 @Composable
 private fun ChatsGroup(settings: ServerSettings, presenter: SettingsPresenter) {
     val savedMemories by presenter.memories.collectAsStateWithLifecycle()
     val heldDelete by presenter.heldDelete.collectAsStateWithLifecycle()
     val memories = savedMemories.withoutHeldMemory(heldDelete)
+    val prompts by presenter.promptEditor.items.collectAsStateWithLifecycle()
+    val personas by presenter.personaEditor.items.collectAsStateWithLifecycle()
     val tasks by presenter.tasks.collectAsStateWithLifecycle()
     val sync by presenter.syncSettings.collectAsStateWithLifecycle()
     HearthCard(stringResource(R.string.settings_group_chats)) {
         HearthPageRow(stringResource(R.string.memory_title), memoryRowWords(memoryRowStatus(settings, memories.size)), presenter::memoryAction)
         RowDivider()
-        HearthSwitchRow(stringResource(R.string.settings_follow_ups), settings.isFollowUpsEnabled, detail = stringResource(R.string.profile_follow_ups_footer)) { isOn ->
+        HearthPageRow(stringResource(R.string.prompts_title), savedCountWords(prompts.size), presenter::promptsAction)
+        RowDivider()
+        HearthPageRow(stringResource(R.string.personas_title), savedCountWords(personas.size), presenter::personasAction)
+        RowDivider()
+        HearthSwitchRow(
+            stringResource(R.string.settings_follow_ups),
+            settings.isFollowUpsEnabled,
+            detail = stringResource(R.string.profile_follow_ups_footer),
+        ) { isOn ->
             presenter.updateAction { it.copy(isFollowUpsEnabled = isOn) }
         }
         RowDivider()
         val search = stringResource(if (settings.isPageReadingEnabled) R.string.settings_search_full_pages else R.string.settings_search_snippets)
         HearthPageRow(stringResource(R.string.composer_search), search, presenter::webSearchAction)
+        RowDivider()
+        val read by presenter.meaningIndexProgress.collectAsStateWithLifecycle()
+        val meaning = meaningSearchRowWords(meaningSearchRowStatus(settings, read))
+        HearthPageRow(stringResource(R.string.meaning_search_title), meaning, presenter::meaningSearchAction)
         RowDivider()
         HearthPageRow(stringResource(R.string.tasks_title), tasksRowWords(tasksRowStatus(tasks, sync.canSync)), presenter::tasksAction)
     }
@@ -108,7 +125,9 @@ private fun AppearanceGroup(
         RowDivider()
         // With nothing set up to confirm anyone the lock cannot be turned on, though one already on can be turned off.
         val canLock = unlockMethod != UnlockMethodKind.NONE || settings.isLockEnabled
-        val detail = stringResource(if (unlockMethod == UnlockMethodKind.NONE) R.string.settings_require_unlock_none else R.string.settings_require_unlock_footer)
+        val detail = stringResource(
+            if (unlockMethod == UnlockMethodKind.NONE) R.string.settings_require_unlock_none else R.string.settings_require_unlock_footer,
+        )
         HearthSwitchRow(requireUnlockWords(unlockMethod), settings.isLockEnabled, detail = detail, enabled = canLock) { isOn ->
             presenter.lockAction(isOn, authenticate)
         }
@@ -131,7 +150,7 @@ private fun ThemeRow(settings: ServerSettings, presenter: SettingsPresenter) {
     }
 }
 
-/** The servers and sync. */
+/** The servers, the cloud providers and sync. */
 @Composable
 private fun ServersGroup(presenter: SettingsPresenter) {
     val test by presenter.connectionTest.collectAsStateWithLifecycle()
@@ -139,8 +158,14 @@ private fun ServersGroup(presenter: SettingsPresenter) {
     val models by presenter.models.collectAsStateWithLifecycle()
     val sync by presenter.syncSettings.collectAsStateWithLifecycle()
     val lastSyncedAt by presenter.lastSyncedAt.collectAsStateWithLifecycle()
+    val providers by presenter.cloudProviderStore.statuses.collectAsStateWithLifecycle()
+    val customProvider by presenter.cloudProviderStore.custom.collectAsStateWithLifecycle()
     HearthCard(stringResource(R.string.settings_group_servers_sync)) {
         HearthPageRow(stringResource(R.string.settings_servers), serversRowWords(serversRowStatus(test, reachability, models.size)), presenter::serversAction)
+        RowDivider()
+        val setUp = CloudProviderKind.entries.count { CloudProviderStore.isSetUp(it, providers[it], customProvider) }
+        val providersWords = if (setUp == 0) stringResource(R.string.cloud_providers_none) else stringResource(R.string.cloud_providers_count, setUp)
+        HearthPageRow(stringResource(R.string.cloud_providers), providersWords, presenter::cloudProvidersAction)
         RowDivider()
         HearthPageRow(stringResource(R.string.sync_title), syncRowWords(syncRowStatus(sync, lastSyncedAt)), presenter::syncAction)
     }
@@ -148,6 +173,11 @@ private fun ServersGroup(presenter: SettingsPresenter) {
 
 @Composable
 private fun RowDivider() = HorizontalDivider(color = HearthTheme.colors.line)
+
+/** How many of a list of named things are saved: "3 saved", or "None". */
+@Composable
+private fun savedCountWords(count: Int): String =
+    if (count == 0) stringResource(R.string.saved_list_none) else pluralStringResource(R.plurals.saved_list_count, count, count)
 
 @Composable
 private fun memoryRowWords(status: MemoryRowStatus): String = when (status) {
@@ -157,6 +187,13 @@ private fun memoryRowWords(status: MemoryRowStatus): String = when (status) {
     } else {
         pluralStringResource(R.plurals.memory_on_count, status.count, status.count)
     }
+}
+
+@Composable
+private fun meaningSearchRowWords(status: MeaningSearchRowStatus): String = when (status) {
+    MeaningSearchRowStatus.Off -> stringResource(R.string.settings_off)
+    MeaningSearchRowStatus.NeedsModel -> stringResource(R.string.meaning_search_needs_model)
+    is MeaningSearchRowStatus.On -> stringResource(R.string.meaning_search_on, meaningIndexLine(status.progress))
 }
 
 @Composable

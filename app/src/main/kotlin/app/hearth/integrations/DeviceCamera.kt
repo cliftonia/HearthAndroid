@@ -236,7 +236,11 @@ class DeviceCamera(private val context: Context) {
             /** The phone took the camera away, as when another app is given it. */
             private fun lost(camera: CameraDevice) {
                 camera.close()
-                if (continuation.isActive) continuation.resumeWithException(CameraError.Unavailable) else scope.launch { step { if (device === camera) shutDown() } }
+                if (continuation.isActive) {
+                    continuation.resumeWithException(CameraError.Unavailable)
+                } else {
+                    scope.launch { step { if (device === camera) shutDown() } }
+                }
             }
         }
         val manager = manager

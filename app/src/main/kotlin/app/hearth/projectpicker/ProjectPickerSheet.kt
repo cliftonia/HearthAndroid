@@ -25,6 +25,8 @@ import app.hearth.designsystem.HearthChoiceCard
 import app.hearth.designsystem.HearthChoiceRow
 import app.hearth.designsystem.HearthSheetHeader
 import app.hearth.designsystem.HearthTheme
+import app.hearth.domain.Project
+import app.hearth.domain.ProjectId
 import app.hearth.shared.ErrorDialog
 
 /**
@@ -59,44 +61,54 @@ fun ProjectPickerSheet(presenter: ProjectPickerPresenter) {
                     modifier = Modifier.fillMaxWidth().padding(vertical = spacing.m),
                 )
             } else {
-                // The saved projects in one card, the chat's present one ticked.
-                HearthChoiceCard {
-                    projects.forEachIndexed { index, project ->
-                        val isSelected = project.id == viewModel.currentProjectId
-                        HearthChoiceRow(
-                            project.name,
-                            isSelected,
-                            isLast = index == projects.lastIndex,
-                            icon = Icons.Outlined.Folder,
-                            verticalPadding = spacing.xxl,
-                        ) { presenter.chooseAction(project.id) }
-                    }
-                }
+                SavedProjectsCard(projects, viewModel.currentProjectId, presenter::chooseAction)
             }
-            // A new project for the chat to go in and, when the chat is in one already, the way out of it.
-            HearthChoiceCard {
-                val newProject = stringResource(R.string.project_new_ellipsis)
-                HearthChoiceRow(
-                    newProject,
-                    isSelected = null,
-                    isLast = !viewModel.isMoving,
-                    icon = Icons.Outlined.CreateNewFolder,
-                    tint = colors.pine,
-                    verticalPadding = spacing.xxl,
-                    onClick = presenter::newProjectAction,
-                )
-                if (viewModel.isMoving) {
-                    HearthChoiceRow(
-                        stringResource(R.string.project_remove),
-                        isSelected = null,
-                        isLast = true,
-                        icon = Icons.Outlined.FolderOff,
-                        tint = colors.danger,
-                        verticalPadding = spacing.xxl,
-                    ) { presenter.chooseAction(null) }
-                }
-            }
+            OtherChoicesCard(viewModel.isMoving, presenter)
         }
     }
     viewModel.error?.let { ErrorDialog(it, presenter::dismissErrorAction) }
+}
+
+/** The saved projects in one card, the chat's present one ticked. */
+@Composable
+private fun SavedProjectsCard(projects: List<Project>, currentId: ProjectId?, onChoose: (ProjectId?) -> Unit) {
+    HearthChoiceCard {
+        projects.forEachIndexed { index, project ->
+            HearthChoiceRow(
+                project.name,
+                isSelected = project.id == currentId,
+                isLast = index == projects.lastIndex,
+                icon = Icons.Outlined.Folder,
+                verticalPadding = HearthTheme.spacing.xxl,
+            ) { onChoose(project.id) }
+        }
+    }
+}
+
+/** A new project for the chat to go in and, when the chat is in one already, the way out of it. */
+@Composable
+private fun OtherChoicesCard(isMoving: Boolean, presenter: ProjectPickerPresenter) {
+    val colors = HearthTheme.colors
+    val spacing = HearthTheme.spacing
+    HearthChoiceCard {
+        HearthChoiceRow(
+            stringResource(R.string.project_new_ellipsis),
+            isSelected = null,
+            isLast = !isMoving,
+            icon = Icons.Outlined.CreateNewFolder,
+            tint = colors.pine,
+            verticalPadding = spacing.xxl,
+            onClick = presenter::newProjectAction,
+        )
+        if (isMoving) {
+            HearthChoiceRow(
+                stringResource(R.string.project_remove),
+                isSelected = null,
+                isLast = true,
+                icon = Icons.Outlined.FolderOff,
+                tint = colors.danger,
+                verticalPadding = spacing.xxl,
+            ) { presenter.chooseAction(null) }
+        }
+    }
 }

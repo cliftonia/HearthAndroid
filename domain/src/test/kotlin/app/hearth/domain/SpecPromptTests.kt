@@ -15,11 +15,14 @@ class SpecPromptTests {
         val fence = checkNotNull(file.text("projectFence"))
         file.getValue("cases").objects().forEach { vector ->
             val input = checkNotNull(vector.child("input"))
+            val files = input.child("project")?.getValue("documents")?.objects().orEmpty().map {
+                AttachedDocument(name = it.text("name").orEmpty(), text = it.text("text").orEmpty())
+            }
             val project = input.child("project")?.let { project ->
                 Project(
                     name = project.text("name").orEmpty(),
                     instructions = project.text("instructions").orEmpty(),
-                    documents = project.getValue("documents").objects().map { AttachedDocument(name = it.text("name").orEmpty(), text = it.text("text").orEmpty()) },
+                    documents = files.map(ProjectDocument::describing),
                 )
             }
             val memories = input["memories"]?.objects().orEmpty().map { Memory(MemoryId(it.text("id").orEmpty()), it.text("text").orEmpty(), false, now, now) }
@@ -31,6 +34,8 @@ class SpecPromptTests {
                 projectFence = fence,
                 profile = UserProfile(input.text("fullName").orEmpty(), input.text("nickname").orEmpty()),
                 timeZone = timeZone,
+                persona = input.child("persona")?.let { ChatPersona(name = it.text("name").orEmpty(), instructions = it.text("instructions").orEmpty()) },
+                projectFiles = if (files.isEmpty()) ProjectFiles.Nothing else ProjectFiles.Texts(files),
             )
             val messages = builder.messages(
                 history = emptyList(),

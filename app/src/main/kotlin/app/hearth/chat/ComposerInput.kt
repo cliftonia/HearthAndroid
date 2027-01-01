@@ -48,8 +48,10 @@ enum class ComposerKeyKind {
  * Enter still starts a new line there. What the on-screen keyboard's Enter does is left as it always was: a new line,
  * since a phone's keyboard has no other way to make one.
  */
-internal fun composerKey(isEnter: Boolean, isFromHardwareKeyboard: Boolean, isShift: Boolean, hasOtherModifier: Boolean): ComposerKeyKind =
-    if (isEnter && isFromHardwareKeyboard && !isShift && !hasOtherModifier) ComposerKeyKind.SEND else ComposerKeyKind.FIELD
+internal fun composerKey(isEnter: Boolean, isFromHardwareKeyboard: Boolean, isShift: Boolean, hasOtherModifier: Boolean): ComposerKeyKind {
+    val isEnterAlone = isEnter && !isShift && !hasOtherModifier
+    return if (isEnterAlone && isFromHardwareKeyboard) ComposerKeyKind.SEND else ComposerKeyKind.FIELD
+}
 
 /** Whether the key came from a keyboard that is a thing, plugged in or paired, and not from one drawn on the screen. */
 private fun KeyEvent.isFromHardwareKeyboard(): Boolean {

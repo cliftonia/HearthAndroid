@@ -32,34 +32,43 @@ object PageAddressPolicy {
         val b = bytes.map { it.toInt() and 0xFF }
         return when (b.size) {
             4 -> isPublicIpv4(b)
-            16 -> {
-                val mapped = b.take(10).all { it == 0 } && b[10] == 0xFF && b[11] == 0xFF
-                val translated = b.take(12) == listOf(0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0)
-                when {
-                    // An IPv4 address carried in the mapped or NAT64 form is judged as the IPv4 address it is.
-                    mapped || translated -> isPublicIpv4(b.takeLast(4))
-                    // Everything else must be ordinary global unicast, 2000::/3.
-                    b[0] and 0xE0 != 0x20 -> false
-                    else -> {
-                        val isSixToFour = b[0] == 0x20 && b[1] == 0x02
-                        val isTeredo = b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0
-                        val isDocumentation = b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8
-                        !(isSixToFour || isTeredo || isDocumentation)
-                    }
-                }
-            }
+            16 -> isPublicIpv6(b)
             else -> false
         }
     }
 
+    private fun isPublicIpv6(b: List<Int>): Boolean {
+        val mapped = b.take(10).all { it == 0 } && b[10] == 0xFF && b[11] == 0xFF
+        val translated = b.take(12) == listOf(0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0)
+        return when {
+            // An IPv4 address carried in the mapped or NAT64 form is judged as the IPv4 address it is.
+            mapped || translated -> isPublicIpv4(b.takeLast(4))
+            // Everything else must be ordinary global unicast, 2000::/3.
+            b[0] and 0xE0 != 0x20 -> false
+            else -> {
+                val isSixToFour = b[0] == 0x20 && b[1] == 0x02
+                val isTeredo = b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0
+                val isDocumentation = b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8
+                !(isSixToFour || isTeredo || isDocumentation)
+            }
+        }
+    }
+
     /** Whether an IPv4 address lies outside the private, carrier, local and reserved ranges. */
-    private fun isPublicIpv4(b: List<Int>): Boolean {
-        val (first, second) = b
+    private fun isPublicIpv4(b: List<Int>): Boolean = !(isPrivateIpv4(b[0], b[1]) || isLocalOrReservedIpv4(b))
+
+    /** The ranges kept for private networks, and the one carriers share among their customers. */
+    private fun isPrivateIpv4(first: Int, second: Int): Boolean {
         val isPrivate = first == 10 || (first == 172 && second in 16..31) || (first == 192 && second == 168)
         val isCarrierGrade = first == 100 && second in 64..127
+        return isPrivate || isCarrierGrade
+    }
+
+    private fun isLocalOrReservedIpv4(b: List<Int>): Boolean {
+        val (first, second) = b
         val isLocal = first == 0 || first == 127 || (first == 169 && second == 254)
         val isReserved = (first == 192 && second == 0 && b[2] == 0) || (first == 198 && second in 18..19) || first >= 224
-        return !(isPrivate || isCarrierGrade || isLocal || isReserved)
+        return isLocal || isReserved
     }
 }
 

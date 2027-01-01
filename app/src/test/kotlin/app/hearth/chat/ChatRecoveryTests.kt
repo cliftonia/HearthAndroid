@@ -27,11 +27,19 @@ import org.junit.Test
 /** What is kept when another attempt fails or is stopped, what the banner's retry repeats, and what a spoken turn waits for. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ChatRecoveryTests {
-    private val settings = ServerSettings(ollamaAddress = "chat.example", imageAddress = "pictures.example", speechAddress = "speech.example", isFollowUpsEnabled = false)
+    private val settings = ServerSettings(
+        ollamaAddress = "chat.example",
+        imageAddress = "pictures.example",
+        speechAddress = "speech.example",
+        isFollowUpsEnabled = false,
+    )
     private val asked = Message(role = MessageRole.USER, text = "A fox in the snow")
     private val picture = Message(role = MessageRole.ASSISTANT, text = "Made in 9 s", images = listOf("the first fox"))
     private val foxes = Conversation(title = "Foxes", messages = listOf(asked, picture))
-    private val tides = Conversation(title = "Tides", messages = listOf(Message(role = MessageRole.USER, text = "When is high tide?"), Message(role = MessageRole.ASSISTANT, text = "At noon.")))
+    private val tides = Conversation(
+        title = "Tides",
+        messages = listOf(Message(role = MessageRole.USER, text = "When is high tide?"), Message(role = MessageRole.ASSISTANT, text = "At noon.")),
+    )
 
     private suspend fun opened(fixture: ChatPresenterFixture): ChatPresenter {
         fixture.load()
@@ -319,7 +327,11 @@ class ChatRecoveryTests {
 
     @Test
     fun `a failure to read a reply aloud offers no retry`() = runTest {
-        val fixture = ChatPresenterFixture(this, settings, stored = listOf(Conversation(id = foxes.id, title = "Tides", messages = listOf(asked, Message(role = MessageRole.ASSISTANT, text = "High tide is at noon.")))))
+        val fixture = ChatPresenterFixture(this, settings, stored = listOf(Conversation(
+            id = foxes.id,
+            title = "Tides",
+            messages = listOf(asked, Message(role = MessageRole.ASSISTANT, text = "High tide is at noon.")),
+        )))
         val subject = opened(fixture)
         fixture.isSpeechFailing = true
 

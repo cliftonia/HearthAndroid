@@ -91,7 +91,12 @@ private fun ModelRow(chosen: ImageModelKind?, models: List<ImageModelKind>, onSe
                 },
             ) {
                 Text(shownName, color = colors.pine, style = HearthTheme.type.control)
-                Icon(Icons.Outlined.ExpandMore, null, tint = colors.mute, modifier = Modifier.padding(start = HearthTheme.spacing.xs).size(HearthTheme.sizes.iconS))
+                Icon(
+                    Icons.Outlined.ExpandMore,
+                    null,
+                    tint = colors.mute,
+                    modifier = Modifier.padding(start = HearthTheme.spacing.xs).size(HearthTheme.sizes.iconS),
+                )
             }
             DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
                 (listOf<ImageModelKind?>(null) + models).forEach { model ->

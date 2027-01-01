@@ -2,6 +2,8 @@ package app.hearth.chat
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -30,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -85,7 +88,12 @@ internal class AttachmentMenuConfiguration(
     val more: List<AttachmentChoiceKind>,
     val isEnabled: (AttachmentChoiceKind) -> Boolean,
     val isOn: (AttachmentChoiceKind) -> Boolean,
+    /** The personas a chat that has not begun can be given; `null` where none can be chosen. */
+    val personas: PersonaChoices? = null,
 )
+
+/** The lists the menu can show, one at a time. */
+private enum class AttachmentPageKind { MAIN, PERSONAS, MORE }
 
 /**
  * The groups the plus button's menu opens with, in the order they are offered: the things to add and the project
@@ -127,9 +135,10 @@ internal fun AttachmentMenu(
     onChoose: (AttachmentChoiceKind) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var isMoreShown by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf(AttachmentPageKind.MAIN) }
     // Opened again, the menu begins with its first rows.
-    LaunchedEffect(isOpen) { if (isOpen) isMoreShown = false }
+    LaunchedEffect(isOpen) { if (isOpen) page = AttachmentPageKind.MAIN }
+    val personas = configuration.personas
     val row: @Composable (AttachmentChoiceKind) -> Unit = { choice ->
         AttachmentMenuRow(choice, configuration.isEnabled(choice), configuration.isOn(choice)) {
             onDismiss()
@@ -144,31 +153,56 @@ internal fun AttachmentMenu(
         shape = HearthTheme.shapes.composer,
         containerColor = HearthTheme.colors.card,
     ) {
-        if (isMoreShown) {
-            MoreRow(Icons.AutoMirrored.Outlined.ArrowBack, isOpening = false) { isMoreShown = false }
-            HorizontalDivider(color = HearthTheme.colors.line)
-            configuration.more.forEach { row(it) }
-        } else {
-            configuration.groups.forEachIndexed { index, group ->
-                if (index > 0) HorizontalDivider(color = HearthTheme.colors.line)
-                group.forEach { row(it) }
+        when {
+            page == AttachmentPageKind.MORE -> {
+                MoreRow(stringResource(R.string.composer_more), Icons.AutoMirrored.Outlined.ArrowBack) { page = AttachmentPageKind.MAIN }
+                HorizontalDivider(color = HearthTheme.colors.line)
+                configuration.more.forEach { row(it) }
             }
-            // With no picture to make, More is a group by itself.
-            if (configuration.groups.size == 1) HorizontalDivider(color = HearthTheme.colors.line)
-            MoreRow(Icons.Outlined.MoreHoriz, isOpening = true) { isMoreShown = true }
+            page == AttachmentPageKind.PERSONAS && personas != null -> {
+                MoreRow(stringResource(R.string.personas_persona), Icons.AutoMirrored.Outlined.ArrowBack) { page = AttachmentPageKind.MAIN }
+                HorizontalDivider(color = HearthTheme.colors.line)
+                PersonaMenuRows(personas, onDismiss)
+            }
+            else -> {
+                configuration.groups.forEachIndexed { index, group ->
+                    if (index > 0) HorizontalDivider(color = HearthTheme.colors.line)
+                    group.forEach { row(it) }
+                }
+                // With no picture to make, what leads further is a group by itself.
+                if (configuration.groups.size == 1) HorizontalDivider(color = HearthTheme.colors.line)
+                if (personas != null) {
+                    MoreRow(stringResource(R.string.personas_persona), PersonaIcon, value = personas.chosenName) { page = AttachmentPageKind.PERSONAS }
+                }
+                MoreRow(stringResource(R.string.composer_more), Icons.Outlined.MoreHoriz, value = "") { page = AttachmentPageKind.MORE }
+            }
         }
     }
 }
 
-/** The row that leads to the rest of the menu, with a chevron at its end, or back from it. */
+/**
+ * A row that leads to another list of the menu, with a chevron at its end and before it [value], what is chosen there;
+ * or, with no [value] at all, the row that leads back.
+ */
 @Composable
-private fun MoreRow(icon: ImageVector, isOpening: Boolean, onClick: () -> Unit) {
+private fun MoreRow(title: String, icon: ImageVector, value: String? = null, onClick: () -> Unit) {
     val iconSize = Modifier.size(HearthTheme.sizes.iconM)
+    val description = if (value.isNullOrEmpty()) title else stringResource(R.string.saved_list_row, title, value)
     DropdownMenuItem(
-        text = { Text(stringResource(R.string.composer_more)) },
+        text = { Text(title) },
         onClick = onClick,
+        modifier = Modifier.semantics { contentDescription = description },
         leadingIcon = { Icon(icon, contentDescription = null, modifier = iconSize) },
-        trailingIcon = if (isOpening) ({ Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, modifier = iconSize) }) else null,
+        trailingIcon = if (value != null) {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(value, style = HearthTheme.type.footnoteSnug, maxLines = 1)
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, modifier = iconSize)
+                }
+            }
+        } else {
+            null
+        },
         colors = MenuDefaults.itemColors(
             textColor = HearthTheme.colors.ink,
             leadingIconColor = HearthTheme.colors.ink,

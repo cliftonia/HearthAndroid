@@ -34,7 +34,7 @@ internal suspend fun SyncInteractor.push(url: String, token: String?): Int {
     for ((index, entry) in entries.withIndex()) {
         currentCoroutineContext().ensureActive()
         // Found too large at this very version before: it is not built and weighed again until it changes.
-        if (stores.sync.tooLarge[entry.key] == entry.stamp) {
+        if (stores.sync.tooLarge[entry.key] == entry.stamp || isPlainlyTooLarge(entry)) {
             tooLarge += 1
             continue
         }
@@ -43,11 +43,14 @@ internal suspend fun SyncInteractor.push(url: String, token: String?): Int {
         val result = provider.put(url, token, entry.key, change)
         stopIfHubChanged(url)
         when (result) {
-            is SyncPutResultDto.Accepted -> stores.sync.updateJournal { journal ->
-                journal.copy(
-                    seen = journal.seen + (entry.key to entry.stamp),
-                    tombstones = if (entry.isDeletion) journal.tombstones - entry.key else journal.tombstones,
-                )
+            is SyncPutResultDto.Accepted -> {
+                stores.sync.clearTooLarge(entry.key)
+                stores.sync.updateJournal { journal ->
+                    journal.copy(
+                        seen = journal.seen + (entry.key to entry.stamp),
+                        tombstones = if (entry.isDeletion) journal.tombstones - entry.key else journal.tombstones,
+                    )
+                }
             }
             is SyncPutResultDto.Conflict -> {
                 // The hub holds a later version: take it, unless this device has changed the item again since.
@@ -57,7 +60,7 @@ internal suspend fun SyncInteractor.push(url: String, token: String?): Int {
             }
             SyncPutResultDto.TooLarge -> {
                 tooLarge += 1
-                stores.sync.tooLarge[entry.key] = entry.stamp
+                stores.sync.markTooLarge(entry.key, entry.stamp)
             }
         }
         // Progress is written now and then, and by `sync()` at the end, whether it ends well or not: writing the
@@ -96,7 +99,7 @@ private suspend fun SyncInteractor.change(entry: SyncPlanner.PushEntry): SyncPut
         }
         SyncItemKind.PROJECT -> {
             val project = stores.projects.project(ProjectId(entry.key.id)) ?: return null
-            SyncWire.toJson(ProjectBodyDto.serializer(), projectBody(project))
+            projectJson(project) ?: return null
         }
         SyncItemKind.MEMORY -> {
             val memory = stores.memories.memories.value.firstOrNull { it.syncId == entry.key.id } ?: return null
@@ -139,6 +142,12 @@ internal fun SyncInteractor.localState(envelope: SyncEnvelopeDto): SyncPlanner.L
 internal suspend fun SyncInteractor.carryOut(decision: SyncPlanner.PullDecision, envelope: SyncEnvelopeDto): SyncItemKey? {
     val key = key(envelope) ?: return null
     val stamp = SyncStamp(envelope.updatedAt, envelope.updatedBy)
+    if (isKeptOverRemote(decision, key)) {
+        // Too large to have been sent, so no other device ever held it whole: what they send of it, a deletion
+        // included, is noted and nothing more.
+        stores.sync.updateJournal { it.copy(seen = it.seen + (key to stamp)) }
+        return null
+    }
     return when (decision) {
         SyncPlanner.PullDecision.LATER -> null
         SyncPlanner.PullDecision.KEEP_LOCAL -> {
@@ -220,7 +229,7 @@ private suspend fun SyncInteractor.apply(envelope: SyncEnvelopeDto, key: SyncIte
     if (decision != SyncPlanner.PullDecision.APPLY) return carryOut(decision, envelope) != null
     when (received) {
         is ReceivedItem.Chat -> stores.conversations.applyRemote(received.conversation)
-        is ReceivedItem.Folder -> stores.projects.applyRemote(received.project)
+        is ReceivedItem.Folder -> stores.projects.applyRemote(received.project, received.files)
         is ReceivedItem.Fact -> stores.memories.applyRemote(received.memory)
         is ReceivedItem.Job -> stores.tasks.applyRemote(received.task)
     }
@@ -235,11 +244,67 @@ private suspend fun SyncInteractor.apply(envelope: SyncEnvelopeDto, key: SyncIte
     return true
 }
 
+/** The item a body holds, or `null` where this app cannot read it. */
+private suspend fun SyncInteractor.readOrNull(key: SyncItemKey, body: JsonObject, updatedAt: Long): ReceivedItem? = try {
+    withContext(background) { ReceivedItem.read(key, body, updatedAt) }
+} catch (_: SerializationException) {
+    null
+} catch (_: SyncMappingError) {
+    null
+} catch (_: IllegalArgumentException) {
+    null
+}
+
+/**
+ * Takes into the chats themselves what an earlier version of the app could only keep beside them: fields it did not
+ * know when they were received, which this version reads (a summary, the model and figures of a reply, a bookmark, a persona,
+ * the other versions of a chat, its tags). Each is put where the chat lacks it, the chat is saved as if it had just been
+ * received, and the fields leave the journal, so that what is made here later is never overruled by the old copy,
+ * nor written beside it. A chat being written to waits for the next sync.
+ *
+ * Tags are the one kept field the chat may by now have of its own, given here since the update: then the chat
+ * carries both, its own first and then the kept ones it lacks, up to the most a chat may carry. Joining them is a
+ * change made here, stamped and sent, so that the hub and the other devices come to hold the same tags.
+ */
+internal suspend fun SyncInteractor.adoptNewlyKnownFields() {
+    val adopted = mutableSetOf<SyncItemKey>()
+    for ((key, kept) in stores.sync.journal.unknownFields) {
+        if (key.kind == SyncItemKind.CONVERSATION && adopt(key, kept)) adopted += key
+    }
+    if (adopted.isNotEmpty()) didApplyRemote(adopted)
+}
+
+/** Takes the fields kept beside one chat into the chat itself. Whether it did. */
+private suspend fun SyncInteractor.adopt(key: SyncItemKey, kept: SyncUnknownFieldsDto): Boolean {
+    val isNowKnown = kept.body.keys.any { it in SyncWire.conversationFields } ||
+        kept.messages.values.any { fields -> fields.keys.any { it in SyncWire.messageFields } }
+    val id = ConversationId(key.id)
+    val held = stores.conversations.conversation(id)?.takeIf { !it.isPrivate }
+    if (!isNowKnown || held == null || isBusy(id)) return false
+    val body = withContext(background) { kept.mergedInto(conversationJson(held)) }
+    val read = readOrNull(key, body, held.modifiedAt)
+    if (read !is ReceivedItem.Chat) {
+        log("Fields kept for a conversation could not be read into it")
+        return false
+    }
+    // Reading took time: a chat changed or begun to be written meanwhile is left for the next sync.
+    if (stores.conversations.conversation(id) != held || isBusy(id)) return false
+    stores.conversations.applyRemote(read.conversation)
+    val keptTags = kept.body[TAGS].texts()
+    if (held.tags.isNotEmpty() && keptTags.isNotEmpty()) stores.conversations.addTags(keptTags.joinToString(","), id)
+    val unknown = SyncUnknownFieldsDto.from(body, SyncWire.conversationFields)
+    stores.sync.updateJournal { it.copy(unknownFields = if (unknown.isEmpty) it.unknownFields - key else it.unknownFields + (key to unknown)) }
+    return true
+}
+
+/** The name of the field that holds a conversation's tags. */
+private const val TAGS = "tags"
+
 /** A received item read into the app's models. */
 private sealed interface ReceivedItem {
     class Chat(val conversation: Conversation) : ReceivedItem
 
-    class Folder(val project: Project) : ReceivedItem
+    class Folder(val project: Project, val files: List<AttachedDocument>) : ReceivedItem
 
     class Fact(val memory: Memory) : ReceivedItem
 
@@ -251,7 +316,11 @@ private sealed interface ReceivedItem {
                 conversationFrom(SyncWire.fromJson(ConversationBodyDto.serializer(), body), ConversationId(key.id), updatedAt)
                     .copy(taskId = SyncWire.taskId(body)),
             )
-            SyncItemKind.PROJECT -> Folder(projectFrom(SyncWire.fromJson(ProjectBodyDto.serializer(), body), ProjectId(key.id), updatedAt))
+            SyncItemKind.PROJECT -> {
+                val dto = SyncWire.fromJson(ProjectBodyDto.serializer(), body)
+                val files = filesFrom(dto)
+                Folder(projectFrom(dto, files, ProjectId(key.id), updatedAt), files)
+            }
             // The handle is the store's to give; this one is a stand-in.
             SyncItemKind.MEMORY -> Fact(memoryFrom(SyncWire.fromJson(MemoryBodyDto.serializer(), body), MemoryId(""), key.id, updatedAt))
             SyncItemKind.TASK -> Job(taskFrom(SyncWire.fromJson(TaskBodyDto.serializer(), body), TaskId(key.id), updatedAt))

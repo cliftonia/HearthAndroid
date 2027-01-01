@@ -115,11 +115,7 @@ class ResearchPromptBuilder(
     }
 
     /** Text from the web with the marker taken out of it, for as long as removing one copy leaves another behind. */
-    private fun quoted(text: String): String {
-        var quoted = text
-        while (fence in quoted) quoted = quoted.replace(fence, "")
-        return quoted
-    }
+    private fun quoted(text: String): String = PromptBuilder.unfenced(text, fence)
 
     companion object {
         /** What a model answers when a page has nothing to say about the question. */

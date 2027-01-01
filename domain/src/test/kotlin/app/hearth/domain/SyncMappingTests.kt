@@ -149,15 +149,17 @@ class SyncMappingTests {
 
     @Test
     fun `a project goes to the wire and back unchanged`() {
+        val file = AttachedDocument(name = "beds.txt", text = "Tomatoes")
         val project = Project(
             name = "Garden",
             instructions = "Subtropical.",
-            documents = listOf(AttachedDocument(name = "beds.txt", text = "Tomatoes")),
+            documents = listOf(ProjectDocument.describing(file)),
             createdAt = WHEN,
             updatedAt = WHEN + 5_000,
         )
-        val body = throughTheWire(ProjectBodyDto.serializer(), projectBody(project))
-        assertEquals(project, projectFrom(body, project.id, project.updatedAt))
+        val body = throughTheWire(ProjectBodyDto.serializer(), projectBody(project, listOf(file)))
+        assertEquals(listOf(file), filesFrom(body))
+        assertEquals(project, projectFrom(body, filesFrom(body), project.id, project.updatedAt))
     }
 
     @Test
@@ -186,8 +188,8 @@ class SyncMappingTests {
             val folder = java.io.File(directory, "Memory").apply { mkdirs() }
             java.io.File(folder, "memories.json").writeText("""[{"id":"m1","text":"Old","isFromUser":true,"createdAt":100,"updatedAt":200}]""")
 
-            val first = MemoryDataProvider.live(directory).load().single().syncId
-            val second = MemoryDataProvider.live(directory).load().single().syncId
+            val first = ListDataProvider.memories(directory).load().single().syncId
+            val second = ListDataProvider.memories(directory).load().single().syncId
 
             assertEquals(first, second)
             assertEquals(first, canonicalUuid(first))
@@ -200,7 +202,7 @@ class SyncMappingTests {
     fun `a change stamped here comes after the version it changed, and erasing reports nothing`() = runTest {
         var clock = 1_000L
         val reported = mutableListOf<SyncLocalChange>()
-        val store = MemoryStore(MemoryDataProvider(load = { emptyList() }, save = {}), now = { clock })
+        val store = MemoryStore(MemoryDataProvider(load = { emptyList() }, save = {}), now = { clock }).also { it.load() }
         store.onLocalChange = { reported += it }
         store.apply(MemoryRequest.Save("Likes tea"), isFromUser = true)
         val saved = store.memories.value.single()

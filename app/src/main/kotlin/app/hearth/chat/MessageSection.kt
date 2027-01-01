@@ -4,27 +4,16 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,34 +28,26 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import app.hearth.R
-import app.hearth.designsystem.HearthIconButton
 import app.hearth.designsystem.HearthTheme
-import app.hearth.designsystem.HearthVersionStepper
-import app.hearth.designsystem.HearthVersionStepperLabels
+import app.hearth.domain.ChatModel
 import app.hearth.domain.MemoryOutcome
 import app.hearth.domain.Message
 import app.hearth.domain.MessageRole
 import app.hearth.domain.ResearchStepKind
+import app.hearth.domain.VersionPlace
 import app.hearth.integrations.PictureLibrary
-import app.hearth.domain.shownVersionIndex
-import app.hearth.domain.versionCount
-import app.hearth.shared.rememberCopy
-import app.hearth.shared.share
 
 /** What is happening to the reply still being written, and what may be done with a finished one. */
 data class MessageViewConfiguration(
@@ -80,7 +61,7 @@ data class MessageViewConfiguration(
     /** What research is doing while this reply, a report, is on its way. */
     val researchStep: ResearchStepKind? = null,
     val hasSearchFailed: Boolean = false,
-    val memoryNotice: MemoryOutcome? = null,
+    val memoryNotice: MemoryNotice? = null,
     val canRetry: Boolean = false,
     /** Whether this reply is being read aloud. */
     val isSpeaking: Boolean = false,
@@ -88,13 +69,34 @@ data class MessageViewConfiguration(
     val canSpeak: Boolean = false,
     /** Whether a sent message may be put back in the composer. */
     val canEdit: Boolean = false,
+    /** Where the message stands among the versions of the chat that editing left at this point; `null` when it is the only one. */
+    val threadVersion: VersionPlace? = null,
+    /** Whether another of those versions may be shown at this moment. */
+    val canSwitchThreadVersion: Boolean = true,
+    /** What asking another model for this reply needs; `null` when it cannot be asked for, and the menu is left out. */
+    val anotherModel: AnotherModelViewConfiguration? = null,
+    /** Whether two versions of the reply can be set beside each other. */
+    val canCompare: Boolean = false,
 )
 
 /**
  * What the reader may do with a message. [onVersion] shows the version of a reply at the given place, and
- * [onCanvas] opens the piece of work at the given place among the reply's pieces in the canvas.
+ * [onCanvas] opens the piece of work at the given place among the reply's pieces in the canvas. [onThreadVersion]
+ * shows the version of the chat the given number of places on, [onAskModel] asks another model for the reply,
+ * [onCompare] sets two of its versions beside each other, and [onBookmark] bookmarks the message or takes its
+ * bookmark away.
  */
-class MessageActions(val onRetry: () -> Unit, val onSpeak: () -> Unit, val onEdit: () -> Unit, val onVersion: (Int) -> Unit, val onCanvas: (Int) -> Unit)
+class MessageActions(
+    val onRetry: () -> Unit,
+    val onSpeak: () -> Unit,
+    val onEdit: () -> Unit,
+    val onVersion: (Int) -> Unit,
+    val onCanvas: (Int) -> Unit,
+    val onThreadVersion: (Int) -> Unit = {},
+    val onAskModel: (ChatModel) -> Unit = {},
+    val onCompare: () -> Unit = {},
+    val onBookmark: () -> Unit = {},
+)
 
 /**
  * One message of the conversation. The user's is a bubble at the right; a reply runs the full width, with its
@@ -110,109 +112,71 @@ fun MessageSection(configuration: MessageViewConfiguration, actions: MessageActi
         isTraversalGroup = true
         contentDescription = speaker
     }
-    if (message.role == MessageRole.USER) {
-        UserMessage(message, configuration.canEdit, actions.onEdit, group)
-    } else {
-        // Listed under the reply and again behind the button beside its actions, so they are numbered once.
-        val sources = remember(message.sources) { SourceViewConfiguration.list(message.sources) }
-        Column(group.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(HearthTheme.spacing.l)) {
-            if (message.thinking.isNotEmpty()) ThinkingDisclosure(message, isThinking = configuration.isStreaming && message.text.isEmpty())
-            configuration.searchingFor?.let { Activity(stringResource(R.string.message_searching, it)) }
-            // Once the reply is written, a line stays to say the web was searched for it.
-            if (sources.isNotEmpty() && !message.isResearch && !configuration.isStreaming) ReplySearchedLine(sources)
-            val picture = message.images.firstOrNull()
-            val pictureWork = configuration.pictureWork
-            val researchStep = configuration.researchStep
-            if (picture != null) {
-                PictureSection(picture, pictures)
-                // Under a picture the text is only a note on how it was made.
-                if (message.text.isNotEmpty()) Text(message.text, color = HearthTheme.colors.mute, style = HearthTheme.type.footnote)
-            } else if (message.text.isNotEmpty()) {
-                ReplyBodySection(message.text, configuration.isStreaming, actions.onCanvas)
-            } else if (configuration.isStreaming && pictureWork != null) {
-                Activity(pictureStatus(pictureWork, configuration.pictureJobsAhead))
-            } else if (configuration.isStreaming && researchStep != null) {
-                // The steps of research show until the report itself begins to arrive.
-                Activity(researchStatus(researchStep))
-            } else if (configuration.isStreaming && configuration.searchingFor == null && message.thinking.isEmpty()) {
-                Activity(stringResource(R.string.message_writing))
-            }
-            // A report lists its sources in full once it is finished, when their numbers are settled; an ordinary reply
-            // that searched the web lists its first few pages, and the button beside its actions opens them all.
-            if (sources.isNotEmpty() && !configuration.isStreaming) {
-                if (message.isResearch) ResearchSourcesSection(sources) else ReplySourcesSection(sources)
-            }
-            if (configuration.hasSearchFailed) Notice(stringResource(R.string.notice_search_failed))
-            configuration.memoryNotice?.let { outcome -> memoryNoticeText(outcome)?.let { Notice(it) } }
-            // While the reply streams its actions are laid out unseen, untouchable and unheard, so that the text
-            // does not move when they appear.
-            if (message.text.isNotEmpty()) {
-                Actions(
-                    configuration,
-                    actions,
-                    sources,
-                    if (configuration.isStreaming) Modifier.alpha(0f).clearAndSetSemantics { }.blockingTouches() else Modifier,
-                )
-            }
+    if (message.role == MessageRole.USER) UserMessage(configuration, actions, group) else ReplyMessage(configuration, actions, pictures, group)
+}
+
+/** A reply: its thinking and what it is doing, then what it says or shows, then its sources, notes and actions. */
+@Composable
+private fun ReplyMessage(configuration: MessageViewConfiguration, actions: MessageActions, pictures: PictureLibrary, modifier: Modifier) {
+    val message = configuration.message
+    // Listed under the reply and again behind the button beside its actions, so they are numbered once.
+    val sources = remember(message.sources) { SourceViewConfiguration.list(message.sources) }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(HearthTheme.spacing.l)) {
+        if (message.thinking.isNotEmpty()) ThinkingDisclosure(message, isThinking = configuration.isStreaming && message.text.isEmpty())
+        configuration.searchingFor?.let { Activity(stringResource(R.string.message_searching, it)) }
+        // Once the reply is written, a line stays to say the web was searched for it.
+        if (sources.isNotEmpty() && !message.isResearch && !configuration.isStreaming) ReplySearchedLine(sources)
+        ReplyContent(configuration, pictures, actions.onCanvas)
+        ReplyNotes(configuration, sources)
+        // While the reply streams its actions are laid out unseen, untouchable and unheard, so that the text
+        // does not move when they appear.
+        if (message.text.isNotEmpty()) {
+            ReplyFooter(
+                configuration,
+                actions,
+                sources,
+                if (configuration.isStreaming) Modifier.alpha(0f).clearAndSetSemantics { }.blockingTouches() else Modifier,
+            )
         }
     }
 }
 
-/**
- * What the user sent: any photos and files, then the words. A long press offers to copy or edit it; a screen reader
- * offers the same menu as an action of the words.
- */
+/** What the reply says or shows: its picture, its text, or while neither has come, a line saying what is being done. */
 @Composable
-private fun UserMessage(message: Message, canEdit: Boolean, onEdit: () -> Unit, modifier: Modifier) {
-    val colors = HearthTheme.colors
-    val copy = rememberCopy()
-    var isMenuOpen by remember { mutableStateOf(false) }
-    val optionsLabel = stringResource(R.string.message_options)
-    Column(
-        modifier.fillMaxWidth().padding(start = HearthTheme.spacing.messageIndent),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(HearthTheme.spacing.s),
-    ) {
-        if (message.images.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(HearthTheme.spacing.s)) {
-                message.images.forEach { PhotoThumbnail(it, HearthTheme.sizes.thumbnailL) }
-            }
-        }
-        message.documents.forEach { DocumentChip(it) }
-        if (message.text.isNotEmpty()) {
-            Box {
-                Text(
-                    message.text,
-                    color = colors.ink,
-                    style = HearthTheme.type.message,
-                    modifier = Modifier
-                        .clip(HearthTheme.shapes.bubble)
-                        .background(colors.bubble)
-                        .pointerInput(Unit) { detectTapGestures(onLongPress = { isMenuOpen = true }) }
-                        .semantics { customActions = listOf(CustomAccessibilityAction(optionsLabel) { isMenuOpen = true; true }) }
-                        .padding(horizontal = HearthTheme.spacing.xxxl, vertical = HearthTheme.spacing.l),
-                )
-                DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.message_copy)) },
-                        onClick = {
-                            isMenuOpen = false
-                            copy(message.text)
-                        },
-                    )
-                    if (canEdit) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.message_edit)) },
-                            onClick = {
-                                isMenuOpen = false
-                                onEdit()
-                            },
-                        )
-                    }
-                }
-            }
-        }
+private fun ReplyContent(configuration: MessageViewConfiguration, pictures: PictureLibrary, onCanvas: (Int) -> Unit) {
+    val message = configuration.message
+    val picture = message.images.firstOrNull()
+    val pictureWork = configuration.pictureWork
+    val researchStep = configuration.researchStep
+    if (picture != null) {
+        PictureSection(picture, pictures)
+        // Under a picture the text is only a note on how it was made.
+        if (message.text.isNotEmpty()) Text(message.text, color = HearthTheme.colors.mute, style = HearthTheme.type.footnote)
+    } else if (message.text.isNotEmpty()) {
+        ReplyBodySection(message.text, configuration.isStreaming, onCanvas)
+    } else if (configuration.isStreaming && pictureWork != null) {
+        Activity(pictureStatus(pictureWork, configuration.pictureJobsAhead))
+    } else if (configuration.isStreaming && researchStep != null) {
+        // The steps of research show until the report itself begins to arrive.
+        Activity(researchStatus(researchStep))
+    } else if (configuration.isStreaming && configuration.searchingFor == null && message.thinking.isEmpty()) {
+        Activity(stringResource(R.string.message_writing))
     }
+}
+
+/** What stands under the reply: the pages it drew on, and a quiet note of a search that failed or a memory that changed. */
+@Composable
+private fun ReplyNotes(configuration: MessageViewConfiguration, sources: List<SourceViewConfiguration>) {
+    // A report lists its sources in full once it is finished, when their numbers are settled; an ordinary reply
+    // that searched the web lists its first few pages, and the button beside its actions opens them all.
+    if (sources.isNotEmpty() && !configuration.isStreaming) {
+        if (configuration.message.isResearch) ResearchSourcesSection(sources) else ReplySourcesSection(sources)
+    }
+    // The passages of the project's files it cited, once it is finished and they are known.
+    val files = configuration.message.documentSources
+    if (files.isNotEmpty() && !configuration.isStreaming) ReplyFilesSection(files)
+    if (configuration.hasSearchFailed) Notice(stringResource(R.string.notice_search_failed))
+    configuration.memoryNotice?.let { notice -> memoryNoticeText(notice)?.let { Notice(it, isAnnounced = notice !is MemoryNotice.Changed) } }
 }
 
 /** What the picture server is doing, in the user's language: other work first while [jobsAhead] is known, then this picture. */
@@ -243,11 +207,16 @@ private fun researchStatus(step: ResearchStepKind): String = when (step) {
 
 /** What to say about a change to memory. A refusal is the model's business and is not shown. */
 @Composable
-private fun memoryNoticeText(outcome: MemoryOutcome): String? = when (outcome) {
-    is MemoryOutcome.Saved -> stringResource(R.string.memory_notice_saved, outcome.memory.text)
-    is MemoryOutcome.Updated -> stringResource(R.string.memory_notice_updated, outcome.memory.text)
-    is MemoryOutcome.Deleted -> stringResource(R.string.memory_notice_forgotten, outcome.memory.text)
-    is MemoryOutcome.Refused -> null
+private fun memoryNoticeText(notice: MemoryNotice): String? = when (notice) {
+    is MemoryNotice.Changed -> when (val outcome = notice.outcome) {
+        is MemoryOutcome.Saved -> stringResource(R.string.memory_notice_saved, outcome.memory.text)
+        is MemoryOutcome.Updated -> stringResource(R.string.memory_notice_updated, outcome.memory.text)
+        is MemoryOutcome.Deleted -> stringResource(R.string.memory_notice_forgotten, outcome.memory.text)
+        is MemoryOutcome.Refused -> null
+    }
+    MemoryNotice.Learning -> stringResource(R.string.memory_learning)
+    is MemoryNotice.Learned -> pluralStringResource(R.plurals.memory_learned, notice.count, notice.count)
+    MemoryNotice.NothingLearned -> stringResource(R.string.memory_nothing_learned)
 }
 
 /** The model's reasoning, folded away under a line saying how long it took. */
@@ -312,67 +281,20 @@ private fun Activity(text: String) {
     }
 }
 
-/** A quiet note under a reply: a search that failed, a memory that changed. */
+/**
+ * A quiet note under a reply: a search that failed, a memory that changed. One that is [isAnnounced] is read out as
+ * it appears, as what came of learning from the chat is, since the user asked for it from a menu elsewhere.
+ */
 @Composable
-private fun Notice(text: String) {
+private fun Notice(text: String, isAnnounced: Boolean = false) {
     Text(
         text,
         color = HearthTheme.colors.mute,
         style = HearthTheme.type.footnoteSnug,
         modifier = Modifier
             .background(HearthTheme.colors.pineSoft, HearthTheme.shapes.inset)
-            .padding(horizontal = HearthTheme.spacing.xl, vertical = HearthTheme.spacing.m),
-    )
-}
-
-/** What may be done with a finished reply: hear it, copy it, share it, ask for it again, look back at earlier versions, and see its sources. */
-@Composable
-private fun Actions(configuration: MessageViewConfiguration, actions: MessageActions, sources: List<SourceViewConfiguration>, modifier: Modifier = Modifier) {
-    val canRetry = configuration.canRetry
-    val onRetry = actions.onRetry
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        // A picture has its own ways to be kept, and its note is not worth copying or reading out.
-        if (!configuration.message.isPicture) TextActions(configuration, actions.onSpeak)
-        if (canRetry) HearthIconButton(Icons.Outlined.Refresh, stringResource(R.string.message_retry), tint = HearthTheme.colors.mute, onClick = onRetry)
-        if (configuration.message.versionCount > 1) VersionStepper(configuration.message, actions.onVersion)
-        if (sources.isNotEmpty()) ReplySourcesButton(sources)
-    }
-}
-
-/** Read aloud, copy and share, for a reply made of words. */
-@Composable
-private fun TextActions(configuration: MessageViewConfiguration, onSpeak: () -> Unit) {
-    val copy = rememberCopy()
-    val context = LocalContext.current
-    val text = configuration.message.text
-    if (configuration.canSpeak) {
-        val isSpeaking = configuration.isSpeaking
-        HearthIconButton(
-            if (isSpeaking) Icons.Outlined.StopCircle else Icons.AutoMirrored.Outlined.VolumeUp,
-            stringResource(if (isSpeaking) R.string.message_stop_speaking else R.string.message_speak),
-            tint = if (isSpeaking) HearthTheme.colors.pine else HearthTheme.colors.mute,
-            onClick = onSpeak,
-        )
-    }
-    HearthIconButton(Icons.Outlined.ContentCopy, stringResource(R.string.message_copy), tint = HearthTheme.colors.mute) { copy(text) }
-    HearthIconButton(Icons.Outlined.Share, stringResource(R.string.message_share), tint = HearthTheme.colors.mute) { share(context, text) }
-}
-
-/** Steps back and forth through the versions of a reply, with the place of the one shown between the arrows. */
-@Composable
-private fun VersionStepper(message: Message, onVersion: (Int) -> Unit) {
-    val index = message.shownVersionIndex
-    val count = message.versionCount
-    HearthVersionStepper(
-        HearthVersionStepperLabels(
-            counter = stringResource(R.string.message_version_counter, index + 1, count),
-            position = stringResource(R.string.message_version_position, index + 1, count),
-            previous = stringResource(R.string.message_previous_version),
-            next = stringResource(R.string.message_next_version),
-        ),
-        hasPrevious = index > 0,
-        hasNext = index < count - 1,
-        onStep = { step -> onVersion(index + step) },
+            .padding(horizontal = HearthTheme.spacing.xl, vertical = HearthTheme.spacing.m)
+            .then(if (isAnnounced) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
     )
 }
 

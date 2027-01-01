@@ -28,21 +28,22 @@ import kotlinx.coroutines.withContext
  * following it, so that music does not rise and fall between the sentences of one reply.
  */
 fun AudioPlaybackProvider.Companion.live(context: Context): AudioPlaybackProvider {
-    // The player in use, so that stopping can reach it from another coroutine.
-    val current = AtomicReference<MediaPlayer?>(null)
+    val player = SpeechPlayer(context)
+    return AudioPlaybackProvider(play = player::play, stop = player::stop)
+}
 
-    fun release(player: MediaPlayer) {
-        current.compareAndSet(player, null)
-        runCatching { player.release() }
-    }
+/** The phone's speaker as speech uses it: one player at a time, and the phone's sound held while clips follow one another. */
+private class SpeechPlayer(private val context: Context) {
+    /** The player in use, so that stopping can reach it from another coroutine. */
+    private val current = AtomicReference<MediaPlayer?>(null)
 
-    val audio = context.getSystemService(AudioManager::class.java)
-    val main = Handler(Looper.getMainLooper())
-    val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-
-    // Ends the clip in play before its time, as when a call takes the phone's sound.
-    val cutShort = AtomicReference<(() -> Unit)?>(null)
-    val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+    /** Ends the clip in play before its time, as when a call takes the phone's sound. */
+    private val cutShort = AtomicReference<(() -> Unit)?>(null)
+    private val audio = context.getSystemService(AudioManager::class.java)
+    private val main = Handler(Looper.getMainLooper())
+    private val attributes =
+        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attributes)
         // Speech turned down under another sound cannot be followed, so it waits for the other sound to pass.
         .setWillPauseWhenDucked(true)
@@ -57,64 +58,68 @@ fun AudioPlaybackProvider.Companion.live(context: Context): AudioPlaybackProvide
             main,
         )
         .build()
-    val letGo = Runnable { audio.abandonAudioFocusRequest(focus) }
+    private val letGo = Runnable { audio.abandonAudioFocusRequest(focus) }
+
+    suspend fun play(clip: ByteArray) {
+        if (clip.isEmpty()) return
+        // The player reads from a file; it is the app's own cache and is removed as soon as the clip ends.
+        val file = withContext(Dispatchers.IO) { File.createTempFile("speech", ".mp3", context.cacheDir).apply { writeBytes(clip) } }
+        try {
+            withContext(Dispatchers.Main) {
+                try {
+                    if (hold()) playToEnd(file)
+                } finally {
+                    cutShort.set(null)
+                    // The next clip of the same reply takes hold again before this comes due.
+                    main.postDelayed(letGo, FOCUS_LINGER_MILLIS)
+                }
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    fun stop() {
+        current.getAndSet(null)?.let { player -> runCatching { player.release() } }
+        main.removeCallbacks(letGo)
+        audio.abandonAudioFocusRequest(focus)
+    }
 
     /** Asks the phone for its sound, or keeps hold of it between clips. `false` if it is not given, as during a call. */
-    fun hold(): Boolean {
+    private fun hold(): Boolean {
         main.removeCallbacks(letGo)
         return audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
-    return AudioPlaybackProvider(
-        play = { clip ->
-            if (clip.isNotEmpty()) {
-                // The player reads from a file; it is the app's own cache and is removed as soon as the clip ends.
-                val file = withContext(Dispatchers.IO) { File.createTempFile("speech", ".mp3", context.cacheDir).apply { writeBytes(clip) } }
-                try {
-                    withContext(Dispatchers.Main) {
-                        try {
-                            if (hold()) {
-                                suspendCancellableCoroutine { continuation ->
-                                    val player = MediaPlayer()
-                                    current.set(player)
-                                    val end = {
-                                        release(player)
-                                        if (continuation.isActive) continuation.resume(Unit)
-                                    }
-                                    cutShort.set(end)
-                                    continuation.invokeOnCancellation { release(player) }
-                                    player.setAudioAttributes(attributes)
-                                    player.setOnCompletionListener { end() }
-                                    player.setOnErrorListener { _, _, _ ->
-                                        end()
-                                        true
-                                    }
-                                    try {
-                                        player.setDataSource(file.path)
-                                        player.prepare()
-                                        player.start()
-                                    } catch (failure: IOException) {
-                                        end()
-                                    }
-                                }
-                            }
-                        } finally {
-                            cutShort.set(null)
-                            // The next clip of the same reply takes hold again before this comes due.
-                            main.postDelayed(letGo, FOCUS_LINGER_MILLIS)
-                        }
-                    }
-                } finally {
-                    file.delete()
-                }
-            }
-        },
-        stop = {
-            current.getAndSet(null)?.let { player -> runCatching { player.release() } }
-            main.removeCallbacks(letGo)
-            audio.abandonAudioFocusRequest(focus)
-        },
-    )
+    /** Plays the file and returns when it has ended, been cut short or would not play. */
+    private suspend fun playToEnd(file: File) = suspendCancellableCoroutine { continuation ->
+        val player = MediaPlayer()
+        current.set(player)
+        val end = {
+            release(player)
+            if (continuation.isActive) continuation.resume(Unit)
+        }
+        cutShort.set(end)
+        continuation.invokeOnCancellation { release(player) }
+        player.setAudioAttributes(attributes)
+        player.setOnCompletionListener { end() }
+        player.setOnErrorListener { _, _, _ ->
+            end()
+            true
+        }
+        try {
+            player.setDataSource(file.path)
+            player.prepare()
+            player.start()
+        } catch (failure: IOException) {
+            end()
+        }
+    }
+
+    private fun release(player: MediaPlayer) {
+        current.compareAndSet(player, null)
+        runCatching { player.release() }
+    }
 }
 
 /** How long the phone's sound is kept after a clip ends, in milliseconds, in case another follows it. */

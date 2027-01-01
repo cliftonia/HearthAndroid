@@ -48,4 +48,7 @@ sealed interface ChatDelta {
 
     /** The model asked to change what it remembers. */
     data class MemoryRequested(val request: MemoryRequest) : ChatDelta
+
+    /** The server's figures for the call, given as it ends: how much was written, how fast, and from how much. */
+    data class Statistics(val statistics: ReplyStatistics) : ChatDelta
 }

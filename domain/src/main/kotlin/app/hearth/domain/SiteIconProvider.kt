@@ -85,14 +85,19 @@ class SiteIconCache(
             }
         }
         if (isFirst) {
-            try {
-                answer.complete(read(name) ?: fetch(name)?.also { write(name, it) })
-            } catch (failure: Throwable) {
-                // The asker went away, or the site or the device could not be read: whoever is waiting is told there
-                // is no icon, and the name is forgotten, so that the next asker tries again.
+            // The asker went away, or the site or the device could not be read: whoever is waiting is told there
+            // is no icon, and the name is forgotten, so that the next asker tries again.
+            suspend fun giveUp() {
                 withContext(NonCancellable) { mutex.withLock { answers.remove(name) } }
                 answer.complete(null)
-                if (failure !is IOException) throw failure
+            }
+            try {
+                answer.complete(read(name) ?: fetch(name)?.also { write(name, it) })
+            } catch (_: IOException) {
+                giveUp()
+            } catch (failure: Throwable) {
+                giveUp()
+                throw failure
             }
         }
         return answer.await()

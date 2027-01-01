@@ -138,7 +138,7 @@ class SyncDevice(
         ProjectDataProvider(loadAll = { projectFiles.values.toList() }, save = { projectFiles[it.id] = it }, delete = { projectFiles.remove(it) }),
         clock,
     )
-    val memories = MemoryStore(MemoryDataProvider(load = { memoryFile }, save = { memoryFile = it }), clock)
+    val memories = MemoryStore(MemoryDataProvider(load = { memoryFile }, save = { memoryFile = it }), clock).also { runBlocking { it.load() } }
     val tasks = TaskStore(TaskDataProvider(loadAll = { taskFiles.values.toList() }, save = { taskFiles[it.id] = it }, delete = { taskFiles.remove(it) }), clock)
     val receivedTaskChats = mutableListOf<List<Conversation>>()
     val storeProvider = SyncStoreProvider(
@@ -193,7 +193,8 @@ object SyncSamples {
 
     fun body(conversation: Conversation): JsonObject = SyncWire.toJson(ConversationBodyDto.serializer(), conversationBody(conversation))
 
-    fun body(project: Project): JsonObject = SyncWire.toJson(ProjectBodyDto.serializer(), projectBody(project))
+    fun body(project: Project, files: List<AttachedDocument> = emptyList()): JsonObject =
+        SyncWire.toJson(ProjectBodyDto.serializer(), projectBody(project, files))
 
     fun memoryBody(text: String): JsonObject = SyncWire.toJson(MemoryBodyDto.serializer(), MemoryBodyDto(1, text, isFromUser = true, createdAt = CREATED))
 

@@ -58,7 +58,11 @@ internal fun VoicePage(settings: ServerSettings, presenter: SettingsPresenter) {
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
                 trailingIcon = {
                     if (voices.isNotEmpty()) {
-                        HearthIconButton(Icons.Outlined.ExpandMore, stringResource(R.string.settings_voice_choose), tint = HearthTheme.colors.mute) { isOpen = true }
+                        HearthIconButton(
+                            Icons.Outlined.ExpandMore,
+                            stringResource(R.string.settings_voice_choose),
+                            tint = HearthTheme.colors.mute,
+                        ) { isOpen = true }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),

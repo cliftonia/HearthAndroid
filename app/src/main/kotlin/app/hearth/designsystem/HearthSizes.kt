@@ -103,6 +103,9 @@ class HearthSizes {
      */
     val readableMaxWidth: Dp = 840.dp
 
+    /** From this width up two answers being compared stand side by side; below it the first is above the second. */
+    val compareColumnsWidth: Dp = 520.dp
+
     /** From this width up the chat list sits beside the conversation. */
     val wideLayoutMinWidth: Dp = 840.dp
 

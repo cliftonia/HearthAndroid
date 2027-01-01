@@ -1,6 +1,5 @@
 package app.hearth.domain
 
-import kotlin.math.ln
 import kotlin.math.max
 
 /**
@@ -9,13 +8,14 @@ import kotlin.math.max
  *
  * Each text is cut into passages of a few paragraphs, and every passage is scored by the words it shares with the
  * question: a word counts for more the rarer it is among the passages, and a passage that says it often for more
- * than one that says it once, with long passages given no advantage for their length (the scoring known as BM25).
+ * than one that says it once, with long passages given no advantage for their length (the scoring known as BM25,
+ * which is [WordRanking]).
  * It matches words, not meanings, so a question must use some of the words the text does; in return it needs no
  * model, no server and nothing stored, and gives the same answer on every device.
  */
 class PassageFinder(
     /** The most characters in a passage. */
-    private val passageLength: Int = 1200,
+    private val passageLength: Int = PASSAGE_LENGTH,
 ) {
     /**
      * One excerpt for each text, in the same order: its passages that best match the question, as many as the
@@ -45,28 +45,58 @@ class PassageFinder(
     internal fun passages(text: String): List<String> {
         val passages = mutableListOf<String>()
         val current = StringBuilder()
-        // Each line but the first carries the line break before it, so that nothing of the text is lost.
-        val lines = text.split(lineBreak).mapIndexed { index, line -> if (index == 0) line else "\n" + line }
-        for (line in lines) {
-            var rest = line
-            while (rest.isNotEmpty()) {
+        // Each line but the first carries the line break before it, so that nothing of the text is lost. A line is
+        // gone through by its places in the text, never copied, so that one very long line is cut as fast as many.
+        var start = 0
+        var isFirstLine = true
+        while (start <= text.length) {
+            val end = lineEnd(text, if (isFirstLine) start else start + 1)
+            isFirstLine = false
+            var place = start
+            while (place < end) {
                 val room = passageLength - current.length
-                if (rest.length <= room) {
-                    current.append(rest)
-                    rest = ""
+                if (end - place <= room) {
+                    current.append(text, place, end)
+                    place = end
                 } else if (current.isNotEmpty()) {
                     passages += current.toString()
                     current.clear()
                 } else {
-                    // A passage too short to hold a character of two halves takes it all the same, so that the cutting ends.
-                    val cut = rest.clipped(passageLength).ifEmpty { rest.take(2) }
-                    passages += cut
-                    rest = rest.substring(cut.length)
+                    val cut = cutEnd(text, place, end)
+                    passages += text.substring(place, cut)
+                    place = cut
                 }
             }
+            if (end >= text.length) break
+            start = end
         }
         if (current.isNotEmpty()) passages += current.toString()
         return passages
+    }
+
+    /**
+     * Where a line ends, looked for from [from] on, which is past the line break the line itself begins with: before
+     * the next line break that does not follow a carriage return (such a break is left inside its line, as it is on
+     * iOS, where the two are read as one character), or at the end of the text.
+     */
+    private fun lineEnd(text: String, from: Int): Int {
+        var place = from
+        while (place < text.length) {
+            if (text[place] == '\n' && (place == 0 || text[place - 1] != '\r')) return place
+            place += 1
+        }
+        return text.length
+    }
+
+    /**
+     * Where a passage cut from a line too long for one ends: a passage's length on from [place], or one short of
+     * that where the cut would fall between the two halves of a character. A passage too short to hold a character
+     * of two halves takes it all the same, so that the cutting ends.
+     */
+    private fun cutEnd(text: String, place: Int, end: Int): Int {
+        val limit = place + passageLength
+        val cut = if (limit > place && text[limit - 1].isHighSurrogate() && text[limit].isLowSurrogate()) limit - 1 else limit
+        return if (cut > place) cut else minOf(place + 2, end)
     }
 
     /**
@@ -135,11 +165,8 @@ class PassageFinder(
         return counts.map { entry ->
             // Summed in the order of the words, so that the sum is the same wherever it is worked out.
             val score = entry.found.keys.sorted().fold(0.0) { sum, word ->
-                val said = (entry.found[word] ?: 0).toDouble()
-                val held = (holders[word] ?: 0).toDouble()
-                val rarity = ln(1 + (total - held + 0.5) / (held + 0.5))
-                val evened = said + SATURATION * (1 - LENGTH_WEIGHT + LENGTH_WEIGHT * entry.length.toDouble() / averageLength)
-                sum + rarity * said * (SATURATION + 1) / evened
+                val rarity = WordRanking.rarity(holders[word] ?: 0, counts.size)
+                sum + WordRanking.score(entry.found[word] ?: 0, entry.length, averageLength, rarity)
             }
             Scored(entry.place, score)
         }
@@ -172,17 +199,8 @@ class PassageFinder(
         /** Stands where text was left out of an excerpt. */
         const val GAP = "[…]"
 
-        /** How much a word said again and again in a passage goes on adding to its score. */
-        private const val SATURATION = 1.2
-
-        /** How far a passage's score is evened out for its length. */
-        private const val LENGTH_WEIGHT = 0.75
-
-        /**
-         * Where one line ends and the next begins. A line break that follows a carriage return is left inside its
-         * line, as it is on iOS, where the two are read as one character.
-         */
-        private val lineBreak = Regex("(?<!\r)\n")
+        /** The most characters in a passage, unless a finder is made with another length. */
+        const val PASSAGE_LENGTH = 1200
 
         /** Words too common to tell one passage from another. */
         internal val commonWords = setOf(

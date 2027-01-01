@@ -183,22 +183,10 @@ class ImageService internal constructor(
      */
     private suspend fun waitForPicture(promptId: String, baseUrl: String, onProgress: (ImageProgressDto) -> Unit): ComfyPictureDto {
         val histories = MapSerializer(String.serializer(), ComfyHistoryDto.serializer())
-        val queuedAt = System.nanoTime()
-        var startedAt: Long? = null
-        var timesMissing = 0
-        var timesUnanswered = 0
+        val wait = PictureWait()
         while (true) {
             delay(pollIntervalMillis)
-            // One question that goes unanswered is no reason to give up on the picture, any more than an unread
-            // queue is; several in a row are. Cancelling is not an `IOException`, and is never caught here.
-            val answer = try {
-                client.bytes(Request.Builder().url(HearthHttp.url(baseUrl, "history/$promptId")).build())
-            } catch (failure: IOException) {
-                timesUnanswered += 1
-                if (timesUnanswered >= UNANSWERED_LIMIT) throw failure
-                continue
-            }
-            timesUnanswered = 0
+            val answer = historyAnswer(promptId, baseUrl, wait) ?: continue
             // Until the run is over the server has no record of it.
             val history = decoded(answer) { hearthJson.decodeFromString(histories, it) }[promptId]
             if (history != null) {
@@ -207,32 +195,56 @@ class ImageService internal constructor(
                 throw ImageServiceError.NoPicture()
             }
             // A queue that cannot be read is no reason to give up on the picture; it is asked after again next time.
-            val queue = queueState(baseUrl)
-            val ahead = queue?.jobsAhead(promptId)
-            when {
-                queue == null -> Unit
-                promptId in queue.runningIds -> {
-                    startedAt = startedAt ?: System.nanoTime()
-                    timesMissing = 0
-                    onProgress(ImageProgressDto.Working)
-                }
-                ahead != null -> {
-                    timesMissing = 0
-                    onProgress(ImageProgressDto.Waiting(ahead))
-                }
-                // Neither done, running nor waiting: a server that restarted has forgotten the job. A few looks are
-                // allowed, for the moment between finishing and being written into the history.
-                else -> {
-                    timesMissing += 1
-                    if (timesMissing >= MISSING_LIMIT) throw ImageServiceError.NoPicture()
-                }
-            }
+            queueState(baseUrl)?.let { queue -> noteQueue(queue, promptId, wait, onProgress) }
             val now = System.nanoTime()
-            val isOverdue = startedAt?.let { now - it > TimeUnit.MILLISECONDS.toNanos(patienceMillis) }
-                ?: (now - queuedAt > TimeUnit.MILLISECONDS.toNanos(waitingPatienceMillis))
+            val isOverdue = wait.startedAt?.let { now - it > TimeUnit.MILLISECONDS.toNanos(patienceMillis) }
+                ?: (now - wait.queuedAt > TimeUnit.MILLISECONDS.toNanos(waitingPatienceMillis))
             if (isOverdue) {
                 cancel(promptId, baseUrl)
                 throw ImageServiceError.TimedOut()
+            }
+        }
+    }
+
+    /** How a wait for a picture stands: when it began, when the run did, and how often in a row a look found nothing. */
+    private class PictureWait {
+        val queuedAt = System.nanoTime()
+        var startedAt: Long? = null
+        var timesMissing = 0
+        var timesUnanswered = 0
+    }
+
+    /**
+     * What the server says of the run, or `null` when it did not answer. One question that goes unanswered is no
+     * reason to give up on the picture, any more than an unread queue is; several in a row are, and the last failure
+     * is then thrown. Cancelling is not an `IOException`, and is never caught here.
+     */
+    private suspend fun historyAnswer(promptId: String, baseUrl: String, wait: PictureWait): ByteArray? = try {
+        client.bytes(Request.Builder().url(HearthHttp.url(baseUrl, "history/$promptId")).build()).also { wait.timesUnanswered = 0 }
+    } catch (failure: IOException) {
+        wait.timesUnanswered += 1
+        if (wait.timesUnanswered >= UNANSWERED_LIMIT) throw failure
+        null
+    }
+
+    /** Reports where the run stands in the queue, and gives up on one the server no longer knows. */
+    private fun noteQueue(queue: ComfyQueueDto, promptId: String, wait: PictureWait, onProgress: (ImageProgressDto) -> Unit) {
+        val ahead = queue.jobsAhead(promptId)
+        when {
+            promptId in queue.runningIds -> {
+                wait.startedAt = wait.startedAt ?: System.nanoTime()
+                wait.timesMissing = 0
+                onProgress(ImageProgressDto.Working)
+            }
+            ahead != null -> {
+                wait.timesMissing = 0
+                onProgress(ImageProgressDto.Waiting(ahead))
+            }
+            // Neither done, running nor waiting: a server that restarted has forgotten the job. A few looks are
+            // allowed, for the moment between finishing and being written into the history.
+            else -> {
+                wait.timesMissing += 1
+                if (wait.timesMissing >= MISSING_LIMIT) throw ImageServiceError.NoPicture()
             }
         }
     }

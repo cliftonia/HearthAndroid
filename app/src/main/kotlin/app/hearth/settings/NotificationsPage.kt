@@ -1,6 +1,7 @@
 package app.hearth.settings
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -51,9 +52,7 @@ internal fun NotificationsPage(settings: ServerSettings, presenter: SettingsPres
     // Turning a switch on asks the phone for leave, where it has a question to ask: only Android 13 and later do;
     // before it, notifications are allowed until turned off.
     val ask: (Boolean) -> Unit = { isOn ->
-        val mustAsk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        if (isOn && mustAsk) {
+        if (isOn && mustAskToNotify(context)) {
             isAsking = true
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
@@ -62,7 +61,12 @@ internal fun NotificationsPage(settings: ServerSettings, presenter: SettingsPres
     }
     // A switch shows what will really happen: one the phone holds back is off, and says where it was turned off.
     val switches = listOf(
-        NotificationSwitchRow(NotificationKind.REPLY, R.string.notifications_replies, R.string.notifications_replies_detail, settings.isReplyNotificationsEnabled),
+        NotificationSwitchRow(
+            NotificationKind.REPLY,
+            R.string.notifications_replies,
+            R.string.notifications_replies_detail,
+            settings.isReplyNotificationsEnabled,
+        ),
         NotificationSwitchRow(NotificationKind.TASK, R.string.notifications_tasks, R.string.notifications_tasks_detail, settings.isTaskNotificationsEnabled),
     )
     HearthCard(footer = stringResource(R.string.notifications_footer)) {
@@ -74,10 +78,7 @@ internal fun NotificationsPage(settings: ServerSettings, presenter: SettingsPres
                 isShown,
                 detail = stringResource(if (isHeldBack) R.string.notifications_blocked else row.detail),
             ) { turnedOn ->
-                when (row.kind) {
-                    NotificationKind.REPLY -> presenter.replyNotificationsAction(turnedOn)
-                    NotificationKind.TASK -> presenter.taskNotificationsAction(turnedOn)
-                }
+                presenter.notificationsAction(row.kind, turnedOn)
                 // Only the phone's settings can let a kind through whose channel was turned off there.
                 if (turnedOn && isAllowed != false && row.kind in blocked) openNotificationSettings(context, row.kind) else ask(turnedOn)
             }
@@ -86,13 +87,28 @@ internal fun NotificationsPage(settings: ServerSettings, presenter: SettingsPres
     }
     // The phone's refusal only matters while a switch is on.
     val heldBack = switches.firstOrNull { it.isEnabled && !isNotificationShown(it.isEnabled, isAllowed, blocked, it.kind) }
-    if (heldBack != null && !isAsking) {
-        HearthPermissionNotice(
-            Icons.Outlined.NotificationsOff,
-            stringResource(if (isAllowed == false) R.string.notifications_denied else R.string.notifications_channel_blocked),
-            actionTitle = stringResource(R.string.notifications_open_settings),
-        ) { openNotificationSettings(context, heldBack.kind) }
-    }
+    if (heldBack != null && !isAsking) HeldBackNotice(heldBack.kind, isRefused = isAllowed == false)
+}
+
+/** Says that the phone holds a kind of notification back, and leads to where the phone lets it through. */
+@Composable
+private fun HeldBackNotice(kind: NotificationKind, isRefused: Boolean) {
+    val context = LocalContext.current
+    HearthPermissionNotice(
+        Icons.Outlined.NotificationsOff,
+        stringResource(if (isRefused) R.string.notifications_denied else R.string.notifications_channel_blocked),
+        actionTitle = stringResource(R.string.notifications_open_settings),
+    ) { openNotificationSettings(context, kind) }
+}
+
+/** Whether the phone has a question to ask before it notifies, and has not yet been told yes. */
+private fun mustAskToNotify(context: Context): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+
+/** Turns one kind of notification on or off. */
+private fun SettingsPresenter.notificationsAction(kind: NotificationKind, isOn: Boolean) = when (kind) {
+    NotificationKind.REPLY -> replyNotificationsAction(isOn)
+    NotificationKind.TASK -> taskNotificationsAction(isOn)
 }
 
 /** One kind of notification's switch: which kind, its words, and whether the user has it on here. */

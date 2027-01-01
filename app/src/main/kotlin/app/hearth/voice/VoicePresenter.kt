@@ -32,6 +32,8 @@ interface VoicePresenterDelegate {
  */
 class VoicePresenter(internal val scope: CoroutineScope, internal val dependencies: Dependencies) {
     /** What a voice conversation is run with. The chat itself is reached only through closures. */
+    // Everything the voice conversation is given is named here, on purpose: a holder split to pass a count would only hide what it needs.
+    @Suppress("LongParameterList")
     class Dependencies(
         val dictation: DictationProvider,
         val speech: SpeechInteractor,

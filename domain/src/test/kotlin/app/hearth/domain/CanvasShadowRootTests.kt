@@ -59,7 +59,10 @@ class CanvasShadowRootTests {
     fun `a page and a drawing reach the web view with their shadow roots made inert`() {
         val policy = CanvasWebPolicy()
         val page = assertNotNull(policy.document(CanvasKind.Html, "<div><template shadowrootmode=\"closed\"><iframe></iframe></template></div>"))
-        val drawing = assertNotNull(policy.document(CanvasKind.Svg, "<svg><foreignObject><div><template shadowrootmode=open></template></div></foreignObject></svg>"))
+        val drawing = assertNotNull(policy.document(
+            CanvasKind.Svg,
+            "<svg><foreignObject><div><template shadowrootmode=open></template></div></foreignObject></svg>",
+        ))
 
         assertTrue(page.contains("<template data-hearth-shadowrootmode=\"closed\">"))
         assertTrue(drawing.contains("<template data-hearth-shadowrootmode=open>"))

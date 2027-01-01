@@ -47,48 +47,56 @@ class SpecWireTests {
             if (change.deleted) return@forEach
             val body = checkNotNull(change.body) { name }
             when (file.text("kind")) {
-                "conversation" -> {
-                    val conversation = SyncWire.fromJson(ConversationBodyDto.serializer(), body)
-                    assertEquals(expect["schema"]?.jsonPrimitive?.intOrNull, conversation.schema, name)
-                    assertEquals(expect.text("title"), conversation.title.orEmpty(), name)
-                    assertEquals(expect.text("modelId"), conversation.modelId, name)
-                    assertEquals(expect.flag("isPinned"), conversation.isPinned ?: false, name)
-                    // Identifiers are compared as the lowercase text every platform writes; one written in capitals still reads.
-                    assertEquals(expect.text("projectId"), conversation.projectId?.lowercase(), name)
-                    assertEquals(expect.texts("messageIds"), conversation.messages.orEmpty().map { it.id.lowercase() }, name)
-                    checkUnknown(body, SyncWire.conversationFields, expect, name)
-                }
-                "project" -> {
-                    val project = SyncWire.fromJson(ProjectBodyDto.serializer(), body)
-                    assertEquals(expect.text("name"), project.name.orEmpty(), name)
-                    assertEquals(expect.text("instructions"), project.instructions.orEmpty(), name)
-                    assertEquals(expect.texts("documentNames"), project.documents.orEmpty().map { it.name.orEmpty() }, name)
-                    checkUnknown(body, SyncWire.projectFields, expect, name)
-                }
-                "memory" -> {
-                    val memory = SyncWire.fromJson(MemoryBodyDto.serializer(), body)
-                    assertEquals(expect.text("text"), memory.text, name)
-                    assertEquals(expect.flag("isFromUser"), memory.isFromUser ?: false, name)
-                    checkUnknown(body, SyncWire.memoryFields, expect, name)
-                }
-                "task" -> {
-                    val task = SyncWire.fromJson(TaskBodyDto.serializer(), body)
-                    val schedule = checkNotNull(task.schedule) { name }
-                    assertEquals(expect.text("title"), task.title.orEmpty(), name)
-                    assertEquals(expect.text("model"), task.model, name)
-                    assertEquals(expect.text("scheduleKind"), schedule.kind, name)
-                    assertEquals(expect.text("time"), schedule.time, name)
-                    assertEquals(expect["weekday"]?.jsonPrimitive?.intOrNull, schedule.weekday, name)
-                    assertEquals(expect.text("timeZone"), schedule.timeZone, name)
-                    assertEquals(expect.flag("isEnabled"), task.isEnabled ?: true, name)
-                    assertEquals(expect.flag("usesWebSearch"), task.usesWebSearch ?: false, name)
-                    assertEquals(expect["lastRunAt"]?.jsonPrimitive?.doubleOrNull, task.lastRunAt, name)
-                    assertEquals(expect.flag("lastRunFailed"), task.lastRunFailed ?: false, name)
-                    checkUnknown(body, SyncWire.taskFields, expect, name)
-                }
+                "conversation" -> checkConversation(body, expect, name)
+                "project" -> checkProject(body, expect, name)
+                "memory" -> checkMemory(body, expect, name)
+                "task" -> checkTask(body, expect, name)
                 else -> error("$name is of a kind this app does not sync")
             }
         }
+    }
+
+    private fun checkConversation(body: JsonObject, expect: JsonObject, name: String) {
+        val conversation = SyncWire.fromJson(ConversationBodyDto.serializer(), body)
+        assertEquals(expect["schema"]?.jsonPrimitive?.intOrNull, conversation.schema, name)
+        assertEquals(expect.text("title"), conversation.title.orEmpty(), name)
+        assertEquals(expect.text("modelId"), conversation.modelId, name)
+        assertEquals(expect.flag("isPinned"), conversation.isPinned ?: false, name)
+        // Identifiers are compared as the lowercase text every platform writes; one written in capitals still reads.
+        assertEquals(expect.text("projectId"), conversation.projectId?.lowercase(), name)
+        assertEquals(expect.texts("messageIds"), conversation.messages.orEmpty().map { it.id.lowercase() }, name)
+        checkUnknown(body, SyncWire.conversationFields, expect, name)
+    }
+
+    private fun checkProject(body: JsonObject, expect: JsonObject, name: String) {
+        val project = SyncWire.fromJson(ProjectBodyDto.serializer(), body)
+        assertEquals(expect.text("name"), project.name.orEmpty(), name)
+        assertEquals(expect.text("instructions"), project.instructions.orEmpty(), name)
+        assertEquals(expect.texts("documentNames"), project.documents.orEmpty().map { it.name.orEmpty() }, name)
+        checkUnknown(body, SyncWire.projectFields, expect, name)
+    }
+
+    private fun checkMemory(body: JsonObject, expect: JsonObject, name: String) {
+        val memory = SyncWire.fromJson(MemoryBodyDto.serializer(), body)
+        assertEquals(expect.text("text"), memory.text, name)
+        assertEquals(expect.flag("isFromUser"), memory.isFromUser ?: false, name)
+        checkUnknown(body, SyncWire.memoryFields, expect, name)
+    }
+
+    private fun checkTask(body: JsonObject, expect: JsonObject, name: String) {
+        val task = SyncWire.fromJson(TaskBodyDto.serializer(), body)
+        val schedule = checkNotNull(task.schedule) { name }
+        assertEquals(expect.text("title"), task.title.orEmpty(), name)
+        assertEquals(expect.text("model"), task.model, name)
+        assertEquals(expect.text("scheduleKind"), schedule.kind, name)
+        assertEquals(expect.text("time"), schedule.time, name)
+        assertEquals(expect["weekday"]?.jsonPrimitive?.intOrNull, schedule.weekday, name)
+        assertEquals(expect.text("timeZone"), schedule.timeZone, name)
+        assertEquals(expect.flag("isEnabled"), task.isEnabled ?: true, name)
+        assertEquals(expect.flag("usesWebSearch"), task.usesWebSearch ?: false, name)
+        assertEquals(expect["lastRunAt"]?.jsonPrimitive?.doubleOrNull, task.lastRunAt, name)
+        assertEquals(expect.flag("lastRunFailed"), task.lastRunFailed ?: false, name)
+        checkUnknown(body, SyncWire.taskFields, expect, name)
     }
 
     private fun checkUnknown(body: JsonObject, known: Set<String>, expect: JsonObject, name: String) {
@@ -120,6 +128,38 @@ class SpecWireTests {
         assertEquals(task, SyncWire.fromJson(TaskBodyDto.serializer(), written))
         assertEquals(body["laterField"], written["laterField"])
         assertEquals(body["createdAt"], written["createdAt"])
+    }
+
+    @Test
+    fun `a conversation written back gives a branch's message, and its document, the unknown fields they came with`() {
+        val file = files().toMap().getValue("conversation-unknown-branch-fields.json")
+        val body = file.getValue("put").jsonObject.getValue("body").jsonObject
+        val conversation = SyncWire.fromJson(ConversationBodyDto.serializer(), body)
+        val written = SyncUnknownFieldsDto.from(body, SyncWire.conversationFields).mergedInto(SyncWire.toJson(ConversationBodyDto.serializer(), conversation))
+
+        fun branchMessage(of: JsonObject) = (of.getValue("branches") as JsonArray)[0].jsonObject.getValue("messages").let { (it as JsonArray)[0].jsonObject }
+        val received = branchMessage(body)
+        val message = branchMessage(written)
+        assertEquals(conversation, SyncWire.fromJson(ConversationBodyDto.serializer(), written))
+        assertEquals(received.getValue("reaction"), message["reaction"])
+        fun document(of: JsonObject) = (of.getValue("documents") as JsonArray)[0].jsonObject
+        assertEquals(document(received).getValue("pages"), document(message)["pages"])
+        assertEquals(body["schema"], written["schema"])
+    }
+
+    @Test
+    fun `a message's bookmark is a time the app knows, written back as it came and left out where there is none`() {
+        val body = files().toMap().getValue("conversation.json").getValue("put").jsonObject.getValue("body").jsonObject
+        val conversation = SyncWire.fromJson(ConversationBodyDto.serializer(), body)
+        val written = SyncWire.toJson(ConversationBodyDto.serializer(), conversation)
+
+        fun messages(of: JsonObject) = (of.getValue("messages") as JsonArray).map { it.jsonObject }
+        // 2026-11-15T21:06:30.000Z
+        assertEquals(listOf(null, 1_794_776_790_000), conversation.messages.orEmpty().map { it.bookmarkedAt })
+        assertTrue(conversation.branches.orEmpty().flatMap { it.messages }.all { it.bookmarkedAt == null })
+        assertEquals(listOf(null, messages(body)[1].getValue("bookmarkedAt")), messages(written).map { it["bookmarkedAt"] })
+        assertTrue("bookmarkedAt" in SyncWire.messageFields)
+        assertTrue(SyncUnknownFieldsDto.from(body, SyncWire.conversationFields).messages.isEmpty())
     }
 
     @Test

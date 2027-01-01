@@ -1,6 +1,7 @@
 package app.hearth.settings
 
 import app.hearth.domain.ImageModelKind
+import app.hearth.domain.MeaningIndexProgress
 import app.hearth.domain.ScheduledTask
 import app.hearth.domain.ServerReachability
 import app.hearth.domain.NotificationKind
@@ -24,6 +25,16 @@ sealed interface TasksRowStatus {
     data object None : TasksRowStatus
 
     data class Active(val count: Int) : TasksRowStatus
+}
+
+/** Search by meaning: off, on with no embedding model chosen to read the chats with, or on, with how much has been read. */
+sealed interface MeaningSearchRowStatus {
+    data object Off : MeaningSearchRowStatus
+
+    data object NeedsModel : MeaningSearchRowStatus
+
+    /** On; [progress] is `null` until a reading of the chats has begun. */
+    data class On(val progress: MeaningIndexProgress?) : MeaningSearchRowStatus
 }
 
 /** Voice: there is no speech server to speak with, or this voice, read aloud or not. */
@@ -65,6 +76,12 @@ fun tasksRowStatus(tasks: List<ScheduledTask>, canSync: Boolean): TasksRowStatus
         active == 0 -> TasksRowStatus.None
         else -> TasksRowStatus.Active(active)
     }
+}
+
+fun meaningSearchRowStatus(settings: ServerSettings, progress: MeaningIndexProgress?): MeaningSearchRowStatus = when {
+    !settings.isMeaningSearchEnabled -> MeaningSearchRowStatus.Off
+    settings.embeddingModel.isEmpty() -> MeaningSearchRowStatus.NeedsModel
+    else -> MeaningSearchRowStatus.On(progress)
 }
 
 fun voiceRowStatus(settings: ServerSettings): VoiceRowStatus =

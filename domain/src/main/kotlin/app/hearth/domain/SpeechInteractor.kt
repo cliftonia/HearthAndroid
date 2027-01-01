@@ -18,8 +18,9 @@ class SpeechInteractor(private val speech: SpeechDataProvider, private val playb
                 // The next clip or two is made ready while the current one is still playing.
                 .buffer(2)
                 .collect { clip -> playback.play(clip) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
-            if (failure is CancellationException) throw failure
             throw remapping(failure)
         }
     }

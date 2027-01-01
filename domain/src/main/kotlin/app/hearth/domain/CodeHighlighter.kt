@@ -52,19 +52,21 @@ private class CodeScanner(private val characters: IntArray, private val grammar:
             } else if (isAsciiDigit(character) && !isInsideWord()) {
                 take(CodeTokenKind.NUMBER, run(index, ::continuesNumber))
             } else if (startsWord(character) && !isInsideWord()) {
-                val end = run(index, ::continuesWord)
-                val word = text(index, end)
-                if ((if (grammar.isCaseSensitive) word else word.lowercase(Locale.ROOT)) in grammar.keywords) {
-                    take(CodeTokenKind.KEYWORD, end)
-                } else {
-                    skip(end)
-                }
+                takeWord()
             } else {
                 skip(index + 1)
             }
         }
         flushPlain()
         return found
+    }
+
+    /** Takes the word that begins here: as a keyword if the language has it as one, otherwise as plain text. */
+    private fun takeWord() {
+        val end = run(index, ::continuesWord)
+        val word = text(index, end)
+        val isKeyword = (if (grammar.isCaseSensitive) word else word.lowercase(Locale.ROOT)) in grammar.keywords
+        if (isKeyword) take(CodeTokenKind.KEYWORD, end) else skip(end)
     }
 
     /** Whether the character before this one is part of a word, so that `x2` is one word and not a word and a number. */

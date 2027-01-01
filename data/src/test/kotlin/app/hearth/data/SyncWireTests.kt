@@ -2,6 +2,7 @@ package app.hearth.data
 
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -64,45 +65,9 @@ class SyncWireTests {
     @Test
     fun `unknown fields at the body, in messages and in documents are given back, and known ones are not doubled`() {
         val documentId = "6d1f0e2a-3b4c-4d5e-8f60-718293a4b5c6"
-        val received = JsonObject(
-            mapOf(
-                "schema" to JsonPrimitive(3),
-                "title" to JsonPrimitive("Old title"),
-                "taskId" to JsonPrimitive("T1"),
-                "messages" to JsonArray(
-                    listOf(
-                        JsonObject(
-                            mapOf(
-                                "id" to JsonPrimitive("ABC"),
-                                "text" to JsonPrimitive("old"),
-                                "mood" to JsonPrimitive("curious"),
-                                "documents" to JsonArray(
-                                    listOf(JsonObject(mapOf("id" to JsonPrimitive(documentId), "name" to JsonPrimitive("a"), "pages" to JsonPrimitive(4)))),
-                                ),
-                            ),
-                        ),
-                    ),
-                ),
-            ),
-        )
+        val received = receivedConversation(documentId)
         val kept = SyncUnknownFieldsDto.from(received, SyncWire.conversationFields)
-        val written = JsonObject(
-            mapOf(
-                "schema" to JsonPrimitive(1),
-                "title" to JsonPrimitive("New title"),
-                "messages" to JsonArray(
-                    listOf(
-                        JsonObject(
-                            mapOf(
-                                "id" to JsonPrimitive("abc"),
-                                "text" to JsonPrimitive("new"),
-                                "documents" to JsonArray(listOf(JsonObject(mapOf("id" to JsonPrimitive(documentId), "name" to JsonPrimitive("a"))))),
-                            ),
-                        ),
-                    ),
-                ),
-            ),
-        )
+        val written = writtenConversation(documentId)
 
         val merged = kept.mergedInto(written)
         val message = merged.getValue("messages").jsonArray[0].jsonObject
@@ -115,6 +80,65 @@ class SyncWireTests {
         assertEquals(JsonPrimitive("curious"), message["mood"])
         assertEquals(JsonPrimitive(4), message.getValue("documents").jsonArray[0].jsonObject["pages"])
     }
+
+    @Test
+    fun `an unknown field of a message in a branch, and of its document, is given back as one of the chat's own is`() {
+        val documentId = "6d1f0e2a-3b4c-4d5e-8f60-718293a4b5c6"
+        fun branches(body: JsonObject): JsonObject {
+            val branch = JsonObject(mapOf("id" to JsonPrimitive("B1"), "messages" to body.getValue("messages")))
+            return JsonObject(mapOf("schema" to JsonPrimitive(1), "branches" to JsonArray(listOf(branch))))
+        }
+        val kept = SyncUnknownFieldsDto.from(branches(receivedConversation(documentId)), SyncWire.conversationFields)
+        val again = SyncWire.json.decodeFromString(SyncUnknownFieldsDto.serializer(), SyncWire.json.encodeToString(SyncUnknownFieldsDto.serializer(), kept))
+
+        val merged = again.mergedInto(branches(writtenConversation(documentId)))
+        val message = merged.getValue("branches").jsonArray[0].jsonObject.getValue("messages").jsonArray[0].jsonObject
+
+        assertFalse(kept.isEmpty)
+        assertEquals(JsonPrimitive("new"), message["text"])
+        assertEquals(JsonPrimitive("curious"), message["mood"])
+        assertEquals(JsonPrimitive(4), message.getValue("documents").jsonArray[0].jsonObject["pages"])
+    }
+
+    private fun receivedConversation(documentId: String) = JsonObject(
+        mapOf(
+            "schema" to JsonPrimitive(3),
+            "title" to JsonPrimitive("Old title"),
+            "taskId" to JsonPrimitive("T1"),
+            "messages" to JsonArray(
+                listOf(
+                    JsonObject(
+                        mapOf(
+                            "id" to JsonPrimitive("ABC"),
+                            "text" to JsonPrimitive("old"),
+                            "mood" to JsonPrimitive("curious"),
+                            "documents" to JsonArray(
+                                listOf(JsonObject(mapOf("id" to JsonPrimitive(documentId), "name" to JsonPrimitive("a"), "pages" to JsonPrimitive(4)))),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    private fun writtenConversation(documentId: String) = JsonObject(
+        mapOf(
+            "schema" to JsonPrimitive(1),
+            "title" to JsonPrimitive("New title"),
+            "messages" to JsonArray(
+                listOf(
+                    JsonObject(
+                        mapOf(
+                            "id" to JsonPrimitive("abc"),
+                            "text" to JsonPrimitive("new"),
+                            "documents" to JsonArray(listOf(JsonObject(mapOf("id" to JsonPrimitive(documentId), "name" to JsonPrimitive("a"))))),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
 
     @Test
     fun `a body with nothing unknown keeps nothing`() {
@@ -181,7 +205,13 @@ class SyncServiceTests {
     @Test
     fun `a put is sent as the wire writes it, and its answer read`() = runBlocking<Unit> {
         val hub = Hub("""{"accepted":true,"item":$envelope}""")
-        val result = hub.service.put("http://hub.example", null, "conversation", "3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f", SyncPutDto(5, "me", false, JsonObject(mapOf("schema" to JsonPrimitive(1)))))
+        val result = hub.service.put(
+            "http://hub.example",
+            null,
+            "conversation",
+            "3f2b8c1e-5d4a-4b7e-9c0d-1a2b3c4d5e6f",
+            SyncPutDto(5, "me", false, JsonObject(mapOf("schema" to JsonPrimitive(1)))),
+        )
         val request = hub.requests.single()
         val sent = Buffer().also { request.body!!.writeTo(it) }.readUtf8()
         assertEquals("PUT", request.method)
@@ -195,8 +225,13 @@ class SyncServiceTests {
         val change = SyncPutDto(5, "me", false, JsonObject(mapOf("schema" to JsonPrimitive(1))))
         val conflict = Hub("""{"accepted":false,"error":"newer","item":$envelope}""", code = 409).service.put("http://h", null, "conversation", "x", change)
         assertEquals("other", (conflict as SyncPutResultDto.Conflict).item.updatedBy)
-        assertEquals(SyncPutResultDto.TooLarge, Hub("""{"error":"the item is too large"}""", code = 413).service.put("http://h", null, "conversation", "x", change))
-        val refused = assertFailsWith<HttpError.Status> { Hub("""{"error":"not authorised"}""", code = 401).service.put("http://h", null, "conversation", "x", change) }
+        assertEquals(
+            SyncPutResultDto.TooLarge,
+            Hub("""{"error":"the item is too large"}""", code = 413).service.put("http://h", null, "conversation", "x", change),
+        )
+        val refused = assertFailsWith<HttpError.Status> {
+            Hub("""{"error":"not authorised"}""", code = 401).service.put("http://h", null, "conversation", "x", change)
+        }
         assertEquals(401, refused.code)
     }
 

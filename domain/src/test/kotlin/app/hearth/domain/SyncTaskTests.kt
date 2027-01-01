@@ -86,7 +86,11 @@ class SyncTaskTests {
 
         // A later run noted here is not put back by an older one kept on the hub.
         val earlier = checkNotNull(hub.envelope(SyncItemKind.TASK, weekly.id.raw))
-        phone.tasks.applyRemote(assertNotNull(phone.tasks.task(weekly.id)).copy(lastRunAt = 1_794_900_000.0, lastRunFailed = false, updatedAt = earlier.updatedAt + 5))
+        phone.tasks.applyRemote(assertNotNull(phone.tasks.task(weekly.id)).copy(
+            lastRunAt = 1_794_900_000.0,
+            lastRunFailed = false,
+            updatedAt = earlier.updatedAt + 5,
+        ))
         phone.syncNow()
         assertEquals(1_794_900_000.0, phone.tasks.task(weekly.id)?.lastRunAt)
     }

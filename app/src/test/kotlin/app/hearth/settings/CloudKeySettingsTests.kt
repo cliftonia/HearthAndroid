@@ -105,8 +105,14 @@ class CloudKeySettingsTests {
         val usage = CloudUsage(session = CloudUsage.Limit(usedPercent = 4))
 
         assertEquals(CloudKeyStatusKind.SaveFailed, cloudKeyStatus(hasSaveFailed = true, hasKey = true, isLoading = true, failure = null, usage = usage))
-        assertEquals(CloudKeyStatusKind.Idle, cloudKeyStatus(hasSaveFailed = false, hasKey = false, isLoading = false, failure = CloudUsageFailureKind.NO_KEY, usage = null))
-        assertEquals(CloudKeyStatusKind.Checking, cloudKeyStatus(hasSaveFailed = false, hasKey = true, isLoading = true, failure = CloudUsageFailureKind.UNAVAILABLE, usage = usage))
+        assertEquals(
+            CloudKeyStatusKind.Idle,
+            cloudKeyStatus(hasSaveFailed = false, hasKey = false, isLoading = false, failure = CloudUsageFailureKind.NO_KEY, usage = null),
+        )
+        assertEquals(
+            CloudKeyStatusKind.Checking,
+            cloudKeyStatus(hasSaveFailed = false, hasKey = true, isLoading = true, failure = CloudUsageFailureKind.UNAVAILABLE, usage = usage),
+        )
         assertEquals(
             CloudKeyStatusKind.Failed(CloudUsageFailureKind.ASKED_TOO_OFTEN),
             cloudKeyStatus(hasSaveFailed = false, hasKey = true, isLoading = false, failure = CloudUsageFailureKind.ASKED_TOO_OFTEN, usage = usage),

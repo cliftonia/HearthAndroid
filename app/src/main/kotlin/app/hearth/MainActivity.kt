@@ -30,6 +30,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.hearth.chat.LocalCitedPassages
 import app.hearth.chat.LocalSiteIcons
 import app.hearth.designsystem.HapticsHost
 import app.hearth.designsystem.HearthTheme
@@ -88,7 +89,10 @@ class MainActivity : FragmentActivity() {
                     onUnlock = { authenticate(R.string.lock_reason) { isConfirmed -> if (isConfirmed) coordinator.lock.unlockedAction() } },
                 )
             } else {
-                CompositionLocalProvider(LocalSiteIcons provides coordinator.siteIcons.load) {
+                CompositionLocalProvider(
+                    LocalSiteIcons provides coordinator.siteIcons.load,
+                    LocalCitedPassages provides coordinator.projectFiles.citedPassage,
+                ) {
                     RootView(coordinator, unlockMethod) { onResult -> authenticate(R.string.lock_enable_reason, onResult) }
                 }
             }

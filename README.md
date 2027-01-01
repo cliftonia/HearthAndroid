@@ -26,6 +26,9 @@ a design and a feature list, not code.
 
 - **Any model on your server**, local or passed on to the cloud, chosen from the composer, with how hard it
   thinks: Off, Light, Medium or High
+- **Cloud providers with your own key**: OpenAI, Google Gemini, OpenRouter, Anthropic, or any service that speaks
+  the OpenAI chat format, added in Settings → Servers & sync → Cloud providers. Their models are listed after your
+  server's, a group for each
 - **Streamed Markdown**: headings, lists, tables, code blocks you can copy, and maths shown as readable text
 - **Web search when it is needed**: a model that can call tools searches on its own, reads the top pages and
   cites them; for other models a switch searches before the reply
@@ -38,11 +41,29 @@ a design and a feature list, not code.
 - **Attachments**: photos from the library or camera for models that can see, PDFs and text files for any model
 - **Pictures** made on your ComfyUI from a description, or by changing a photo you attach: choose **Make a picture**
   in the composer's + menu, and add a photo to change with the button beside the picture chip
-- **Follow-up questions**, **edit and resend**, and **Try again** with earlier replies kept to step back through
+- **Follow-up questions**, **edit and resend**, and **Try again** with earlier replies kept to step back through.
+  Editing a sent message keeps what it replaces as another version of the chat, with arrows under the message to
+  step between them
+- **Ask another model** for the last reply, from the button beside Try again, and **compare** two answers side by
+  side before choosing the one the chat goes on from
+- **Bookmarks**: bookmark a reply from the button under it, or a message of your own from its long-press menu.
+  **Bookmarks** in the chat's menu lists them, and tapping one scrolls the chat to it
+- **Long chats stay quick**: once a chat has grown long its older turns reach the model as a summary. Every message
+  stays on screen and on disk
+- **Speed and size** of a reply (tokens a second, tokens written, tokens in the prompt, time to the first word)
+  behind the "i" button under it
 - **Memory**: lasting facts you tell a model are kept on the phone and given to every chat. A **private chat**
   uses none and adds none
-- **Projects** gather chats round a subject, with instructions and reference files every chat in it is given; long
-  files are searched for the passages that bear on each question
+- **Learn from this chat**, in a chat's menu, asks its model for up to three notes on how you like a kind of task
+  done and keeps them as memories; **Tidy memories**, in Settings, proposes a shorter list and changes nothing until
+  you approve it
+- **Saved prompts**: keep the prompts you use often, type `/` in a chat to choose one, and write a blank as
+  `{{topic}}` to be asked for it each time
+- **Personas**: a name, instructions and, if you like, a model and an effort, chosen for a new chat from the + menu
+- **Projects** gather chats round a subject, with instructions and reference files every chat in it is given: PDFs,
+  text, Markdown, code, JSON, XML, CSV and web pages, up to 5 million characters each. Long files are searched for
+  the passages that bear on each question, by meaning when search by meaning is on and by their words otherwise, and
+  a reply lists the passages it cited under "From your files", each opening at its page
 - **Share to Hearth** from other apps: words, links, pictures, PDFs and text files land in the composer
 
 ### Voice
@@ -55,12 +76,19 @@ a design and a feature list, not code.
 
 ### Your chats, kept in step
 
-- **History** in a side list: pinned chats, the chats scheduled tasks filed, then the rest by day; searchable, with
-  pin, rename, share as Markdown, add to a project and delete
+- **History** in a side list: pinned chats, the chats scheduled tasks filed, then the rest by day, with pin, rename,
+  share as Markdown, add to a project and delete
+- **Tags**: label a chat with up to eight short tags of your own from its menu; the chat list shows the tags in use
+  and lists one tag's chats at a tap, and search finds chats by them
+- **Search across your chats**: type a few words and the chats are ranked by them, each with the line of the message
+  that matches best; tapping one opens the chat at that message. Case and accents make no difference, a word is
+  found while you are still typing it, and part of a word or an emoji finds the chats that hold it
 - **Sync with per-person keys**: ordinary chats, projects, memories and scheduled tasks kept in step with your
   other phones, tablets and Macs running Hearth, through your own Hearth Hub. Each person on the hub has an access
   key of their own, kept sealed by the phone's keystore. Off until you turn it on; private chats, settings, server
   addresses and your profile never leave the phone
+- **Import from ChatGPT**: choose the `conversations.json` of a data export and the text of your chats is brought
+  in, on the phone. Choosing the same file again adds nothing twice
 - **Scheduled tasks**: a question and a time ("Every day at 7:30", "Every Friday at 18:00", "Once, 10 Dec at
   9:00"). Your hub asks it at that time, searching the web first if you like, and files the answer as a new chat
   that reaches every device. The **Automatic** model, the default, leaves the choice to the hub; otherwise you pick a
@@ -125,12 +153,30 @@ A copy changed on two devices is settled by the later change, item by item, and 
 ```sh
 ./gradlew test                 # unit tests: domain, data and the app's presenters
 ./gradlew lintDebug            # Android lint
+./gradlew detekt               # Kotlin lint: size limits and code smells, all three modules
 ./gradlew assembleDebug        # a debug build
 ./gradlew assembleRelease      # a release build (unsigned unless you add your own signing)
 ```
 
 The domain and data modules are plain Kotlin with no Android in them, so their tests run on the JVM alone. The
 same checks run on every push through `.github/workflows/android.yml`, which needs no `local.properties`.
+
+### Lint
+
+`./gradlew detekt` (also part of `./gradlew check`) runs [detekt](https://detekt.dev) over `domain`, `data` and `app`
+with the rules in `config/detekt/detekt.yml`, and a small task of the build's own, `checkSourceFiles`, for what
+detekt has no rule for. Any finding fails the build; there is no baseline. The limits are the iPhone app's:
+
+| What | Limit |
+|------|-------|
+| Line | 160 characters |
+| File | 400 lines (600 for a test file) |
+| Function | 50 lines |
+| Class | 250 lines |
+| Parameters | 5 for a function, 8 for a constructor; defaults, data classes and `@Composable` functions are not counted |
+| Logging | no `print`, `println` or `System.out`: the app logs through `android.util.Log`, the other modules through the `log` closure they are given |
+
+A file or a function over its limit is split by what it does, as `ChatPresenter.kt` is, not suppressed.
 
 Test vectors shared with the iPhone app and Hearth Hub live in the iPhone repository's `Spec/` folder. Run
 `tools/sync-spec.sh` after it changes; `SpecCopyTests` fails while the copy here differs.
@@ -156,7 +202,7 @@ Three Gradle modules, each seeing only the one below it:
 |---|---|---|
 | `app` | The coordinator, presenters, Compose screens, the design system, the phone's own services | `domain` |
 | `domain` | Models, interactors, stores, planners and transformers | `data` |
-| `data` | HTTP services and DTOs for Ollama, SearXNG, Kokoro, ComfyUI, Hearth Hub and web pages | nothing |
+| `data` | HTTP services and DTOs for Ollama, the cloud providers, SearXNG, Kokoro, ComfyUI, Hearth Hub and web pages | nothing |
 
 Each screen has a presenter that owns its state as a `StateFlow` and asks the coordinator for navigation through a
 delegate. Dependencies are passed as closures and small provider classes; there is no injection framework.
@@ -173,6 +219,12 @@ delegate. Dependencies are passed as closures and small provider classes; there 
   reporting.
 - **On the phone.** Chats, projects, memories and settings are files in the app's own storage. Erasing removes
   them all.
+- **A cloud provider sees what you send it.** A chat with a provider's model sends that provider everything the
+  reply is built from. Titles, follow-up questions, summaries, Learn from this chat and Tidy memories still go to
+  your own chat server when one is set. A chat is never moved to a provider by itself.
+- **Keys stay on the phone.** A provider's key is sealed by the phone's keystore, sent only to its own provider in
+  one header, never synced, backed up, logged or shown again, and forgotten when everything is erased. Plain HTTP is
+  allowed only to a custom provider on your own machine or network.
 - **Sync sends only what it should.** Private chats never reach the hub, not even as a deletion; nor do settings,
   addresses, your profile or the access key. The key goes only in the request's `Authorization` header.
 - **Web pages are untrusted.** Only public HTTPS pages are read; names that point at private, local or tailnet

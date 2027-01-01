@@ -49,6 +49,23 @@ class OllamaService internal constructor(private val client: OkHttpClient) {
     }
 
     /**
+     * The vectors the given model makes of the texts, one for each and in their order, for comparing what texts
+     * mean. A server that answers with another number of vectors than it was sent texts, or with something that
+     * is not vectors at all, has not answered. Cancelling the caller closes the connection.
+     */
+    suspend fun embed(baseUrl: String, model: String, input: List<String>): List<FloatArray> {
+        val body = hearthJson.encodeToString(OllamaEmbedRequestDto.serializer(), OllamaEmbedRequestDto(model, input))
+        val request = Request.Builder().url(HearthHttp.url(baseUrl, "api/embed")).post(body.toRequestBody(HearthHttp.jsonMediaType)).build()
+        return client.newBuilder().readTimeout(60, TimeUnit.SECONDS).build().newCall(request).await { response ->
+            val answer = response.body.string()
+            if (!response.isSuccessful) throw HttpError.Status(response.code, answer.take(500))
+            val embeddings = runCatching { hearthJson.decodeFromString(OllamaEmbedResponseDto.serializer(), answer) }.getOrNull()?.embeddings
+            if (embeddings == null || embeddings.size != input.size) throw HttpError.InvalidResponse()
+            embeddings.map { it.toFloatArray() }
+        }
+    }
+
+    /**
      * Asks the server to let go of every model it has loaded, so its memory is free for other work.
      * A model that was unloaded is loaded again the next time it is spoken to. Cancelling the caller closes the
      * connection, and no further model is asked to unload.

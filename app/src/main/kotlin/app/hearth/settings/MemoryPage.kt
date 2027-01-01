@@ -5,7 +5,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -22,12 +21,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.hearth.R
-import app.hearth.designsystem.HapticKind
-import app.hearth.designsystem.Haptics
 import app.hearth.designsystem.HearthCard
 import app.hearth.designsystem.HearthIconButton
 import app.hearth.designsystem.HearthSwitchRow
 import app.hearth.designsystem.HearthTheme
+import app.hearth.shared.ConfirmDeletionDialog
 import app.hearth.shared.withoutHeldMemory
 import app.hearth.domain.ServerSettings
 import app.hearth.domain.clipped
@@ -57,19 +55,9 @@ internal fun MemoryPage(settings: ServerSettings, presenter: SettingsPresenter) 
         HearthSwitchRow(stringResource(R.string.memory_toggle), settings.isMemoryEnabled) { isOn -> presenter.updateAction { it.copy(isMemoryEnabled = isOn) } }
         if (!settings.isMemoryEnabled) return@HearthCard
         HorizontalDivider(color = colors.line)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it.clipped(MAXIMUM_MEMORY_LENGTH) },
-                placeholder = { Text(stringResource(R.string.memory_placeholder)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.weight(1f),
-            )
-            HearthIconButton(Icons.Outlined.Add, stringResource(R.string.memory_add), tint = colors.pine) {
-                if (draft.isNotBlank()) presenter.addMemoryAction(draft)
-                draft = ""
-            }
+        NewMemoryRow(draft, onDraft = { draft = it }) {
+            if (draft.isNotBlank()) presenter.addMemoryAction(draft)
+            draft = ""
         }
         if (memories.isEmpty()) Text(stringResource(R.string.memory_none), color = colors.mute, style = HearthTheme.type.callout)
         memories.forEach { memory ->
@@ -84,19 +72,31 @@ internal fun MemoryPage(settings: ServerSettings, presenter: SettingsPresenter) 
             TextButton(onClick = { isConfirmingClear = true }) { Text(stringResource(R.string.memory_clear), color = colors.danger) }
         }
     }
+    MemoryTidySection(settings, saved.size, presenter.memoryTidier)
     if (isConfirmingClear) {
-        AlertDialog(
-            onDismissRequest = { isConfirmingClear = false },
-            title = { Text(stringResource(R.string.memory_clear_question)) },
-            text = { Text(stringResource(R.string.memory_clear_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    isConfirmingClear = false
-                    Haptics.play(HapticKind.WARNING)
-                    presenter.clearMemoriesAction()
-                }) { Text(stringResource(R.string.memory_forget), color = colors.danger) }
-            },
-            dismissButton = { TextButton(onClick = { isConfirmingClear = false }) { Text(stringResource(R.string.settings_cancel)) } },
+        ConfirmDeletionDialog(
+            title = stringResource(R.string.memory_clear_question),
+            message = stringResource(R.string.memory_clear_message),
+            confirmLabel = stringResource(R.string.memory_forget),
+            onDismiss = { isConfirmingClear = false },
+            onConfirm = presenter::clearMemoriesAction,
         )
     }
 }
+
+/** The field a memory is typed into by hand, and the button that keeps it. */
+@Composable
+private fun NewMemoryRow(draft: String, onDraft: (String) -> Unit, onAdd: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { onDraft(it.clipped(MAXIMUM_MEMORY_LENGTH)) },
+            placeholder = { Text(stringResource(R.string.memory_placeholder)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            modifier = Modifier.weight(1f),
+        )
+        HearthIconButton(Icons.Outlined.Add, stringResource(R.string.memory_add), tint = HearthTheme.colors.pine, onClick = onAdd)
+    }
+}
+

@@ -23,7 +23,7 @@ class TaskChatNotifierTests {
             NotificationProvider(
                 isAllowed = { true },
                 post = {
-                    if (fails) throw IllegalStateException("not allowed")
+                    check(!fails) { "not allowed" }
                     posted += it
                 },
             ),

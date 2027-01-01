@@ -20,7 +20,9 @@ fun ChatPresenter.conversationsChangedRemotely(ids: Set<ConversationId>) {
     if (open !in ids || isWriting(open)) return
     val stored = dependencies.conversationStore.conversation(open)
     if (stored != null) {
-        state.update { it.copy(conversation = stored) }
+        // The list of bookmarks closes if the other device took the last of them away: it has nothing left to show.
+        val hasBookmarks = stored.messages.any { it.isBookmarked }
+        state.update { it.copy(conversation = stored, isBookmarksPresented = it.isBookmarksPresented && hasBookmarks) }
     } else {
         newChatAction()
     }

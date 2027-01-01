@@ -18,6 +18,16 @@ value class MessageId(val raw: String) {
     }
 }
 
+/** Tells one set-aside version of a chat from another. */
+@Serializable
+@JvmInline
+value class MessageBranchId(val raw: String) {
+    companion object {
+        /** An identifier no other branch has. */
+        fun new(): MessageBranchId = MessageBranchId(UUID.randomUUID().toString())
+    }
+}
+
 /** Tells one conversation from another; it is also the name of the file the conversation is kept in. */
 @Serializable
 @JvmInline

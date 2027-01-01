@@ -100,7 +100,12 @@ private fun CanvasCard(piece: CanvasPiece, isWriting: Boolean, onOpen: () -> Uni
                 color = colors.pine,
                 strokeWidth = HearthTheme.strokes.progress,
             )
-            Text(stringResource(R.string.canvas_open), color = colors.pine, style = HearthTheme.type.subheadStrong, modifier = Modifier.alpha(if (isWriting) 0f else 1f))
+            Text(
+                stringResource(R.string.canvas_open),
+                color = colors.pine,
+                style = HearthTheme.type.subheadStrong,
+                modifier = Modifier.alpha(if (isWriting) 0f else 1f),
+            )
         }
     }
 }

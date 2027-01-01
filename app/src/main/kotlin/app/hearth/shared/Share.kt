@@ -26,8 +26,14 @@ fun share(context: Context, text: String) {
 
 /** Hands a picture to the system's share sheet, lending whichever app is chosen leave to read it. */
 fun sharePicture(context: Context, address: String, type: String) {
-    start(context, chooser(context, streamIntent(address.toUri(), type)))
+    shareFile(context, address, type)
 }
+
+/**
+ * Hands a file the app made, such as a chat written out as a PDF, to the system's share sheet, lending whichever app
+ * is chosen leave to read it. Says whether the sheet opened.
+ */
+fun shareFile(context: Context, address: String, type: String): Boolean = start(context, chooser(context, streamIntent(address.toUri(), type)))
 
 /** The folder in the app's cache that a long export is lent from; only the latest is kept. */
 const val SHARE_EXPORTS_FOLDER = "exports"
@@ -49,11 +55,10 @@ private fun exportIntent(context: Context, text: String): Intent? = runCatching 
     streamIntent(FileProvider.getUriForFile(context, "${context.packageName}.files", file), "text/plain")
 }.onFailure { Log.w(TAG, "The export could not be written: ${it.javaClass.simpleName}") }.getOrNull()
 
-/** Opens the share sheet. A phone with nothing to share to, or a request it refuses, leaves the app as it was. */
-private fun start(context: Context, intent: Intent) {
-    runCatching { context.startActivity(intent) }
-        .onFailure { Log.w(TAG, "The share sheet could not open: ${it.javaClass.simpleName}") }
-}
+/** Opens the share sheet, and says whether it opened. A phone with nothing to share to, or a request it refuses, leaves the app as it was. */
+private fun start(context: Context, intent: Intent): Boolean = runCatching { context.startActivity(intent) }
+    .onFailure { Log.w(TAG, "The share sheet could not open: ${it.javaClass.simpleName}") }
+    .isSuccess
 
 /** The share sheet without Hearth itself in it: sharing from the app back into the app helps no one. */
 private fun chooser(context: Context, send: Intent): Intent = Intent.createChooser(send, null)

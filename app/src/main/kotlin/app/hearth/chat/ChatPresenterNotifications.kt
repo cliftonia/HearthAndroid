@@ -89,8 +89,13 @@ suspend fun ChatPresenter.openNotifiedConversationAction(id: ConversationId) {
 /** Stops everything the chat is doing, ahead of everything on the device being erased, and returns once it has stopped. */
 suspend fun ChatPresenter.quietAction() {
     stopAndWait()
+    // A file of the chat still being made is given up, and what it had written is waited out of the way.
+    cancelChatFile()
+    chatFileJob?.join()
     // A name still being asked for is given up, and one being written is waited out, so nothing is saved afterwards.
     namingJob?.cancelAndJoin()
+    settleSummaries()
+    settleLearning()
     // What was being dictated is about to be erased with everything else, so its last words are not waited for.
     dictationJob?.cancelAndJoin()
 }
@@ -101,6 +106,7 @@ suspend fun ChatPresenter.quietAction() {
  */
 suspend fun ChatPresenter.resetAction() {
     drafts.clear()
+    leftBookmarks.clear()
     state.value = ChatViewModel()
     refreshModelsAction()
 }

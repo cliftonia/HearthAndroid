@@ -4,6 +4,8 @@ import app.hearth.designsystem.HapticKind
 import app.hearth.domain.ChatDelta
 import app.hearth.domain.Conversation
 import app.hearth.domain.ConversationId
+import app.hearth.domain.ImageCapabilities
+import app.hearth.domain.ImageModelKind
 import app.hearth.domain.Memory
 import app.hearth.domain.MemoryId
 import app.hearth.domain.Message
@@ -109,6 +111,27 @@ class ChatNotificationTests {
 
         assertFalse(fixture.subject.viewModel.value.conversation.isPrivate)
         assertEquals(listOf(ReplyNotification(fixture.subject.viewModel.value.conversation.id, "Hearth", "A reply is ready.")), fixture.posted)
+    }
+
+    @Test
+    fun `a picture made ends the turn once the chat is saved, as a reply does`() = runTest {
+        val fixture = ChatPresenterFixture(this, ServerSettings(ollamaAddress = "chat.example", imageAddress = "pictures.example"))
+        fixture.pictureCapabilities = ImageCapabilities(models = listOf(ImageModelKind.Z_IMAGE_TURBO))
+        fixture.picture = { "made".toByteArray() }
+        fixture.load()
+        // What the saved chat held of pictures each time a turn was said to be over.
+        val ended = mutableListOf<List<String>?>()
+        fixture.subject.onTurnEnded = {
+            val id = fixture.subject.viewModel.value.conversation.id
+            ended += fixture.conversationStore.conversation(id)?.messages?.lastOrNull()?.images
+        }
+
+        fixture.subject.togglePictureModeAction()
+        fixture.subject.draftAction("A lighthouse at dusk")
+        fixture.subject.sendAction()
+        advanceUntilIdle()
+
+        assertEquals(listOf<List<String>?>(listOf("made")), ended)
     }
 
     @Test

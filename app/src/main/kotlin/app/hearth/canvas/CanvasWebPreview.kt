@@ -165,7 +165,14 @@ internal class CanvasWebGuard(private val onUnavailable: () -> Unit) {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
             when (policy.requestDecision(request.url?.toString())) {
                 CanvasRequestDecisionKind.ALLOW -> null
-                CanvasRequestDecisionKind.BLOCK -> WebResourceResponse("text/plain", "utf-8", BLOCKED_STATUS, BLOCKED_REASON, emptyMap(), ByteArrayInputStream(ByteArray(0)))
+                CanvasRequestDecisionKind.BLOCK -> WebResourceResponse(
+                    "text/plain",
+                    "utf-8",
+                    BLOCKED_STATUS,
+                    BLOCKED_REASON,
+                    emptyMap(),
+                    ByteArrayInputStream(ByteArray(0)),
+                )
             }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = isCancelled(request.url?.toString())

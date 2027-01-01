@@ -14,11 +14,13 @@ import org.junit.Test
 /** Erasing everything on the device: what goes, through which store, and what is left when something cannot go. */
 class EraseTests {
 
-    /** A device that holds a chat, a project, a memory, a photo and saved settings, with the interactor that erases them. */
+    /** A device that holds a chat, a project, a memory, a saved prompt, a persona, a photo and saved settings, with the interactor that erases them. */
     private class Fixture {
         val conversationFiles = mutableListOf(Conversation(title = "Holiday"))
         val projectFiles = mutableListOf(Project(name = "Garden"))
         var memoryFile = listOf(Memory(MemoryId("m1"), "Lives in Brisbane", isFromUser = true, createdAt = 0, updatedAt = 0))
+        var promptFile = listOf(SavedPrompt(name = "Summarise", text = "Summarise this in three points."))
+        var personaFile = listOf(Persona(name = "Code reviewer", instructions = "Review code for bugs first."))
         var photoFile: ByteArray? = byteArrayOf(1, 2, 3)
         var settingsText: String? = hearthJson.encodeToString(ServerSettings.serializer(), SAVED)
         var removedNotificationsCount = 0
@@ -61,6 +63,8 @@ class EraseTests {
                 },
             ),
         )
+        val prompts = promptStore(PromptDataProvider(load = { promptFile }, save = { promptFile = it }))
+        val personas = personaStore(PersonaDataProvider(load = { personaFile }, save = { personaFile = it }))
         val profile = ProfileStore(
             ProfilePhotoProvider(
                 load = { photoFile },
@@ -86,10 +90,12 @@ class EraseTests {
             conversations.load()
             projects.load()
             memories.load()
+            prompts.load()
+            personas.load()
             profile.load()
             settings.load()
             return EraseInteractor(
-                EraseInteractor.Stores(conversations, projects, memories, profile, settings, emptyTasks()),
+                EraseInteractor.Stores(conversations, projects, memories, profile, settings, emptyTasks(), prompts, personas),
                 removeNotifications = {
                     order += "notifications"
                     removedNotificationsCount += 1
@@ -118,6 +124,8 @@ class EraseTests {
         assertTrue(fixture.conversations.conversations.value.isEmpty())
         assertTrue(fixture.projects.projects.value.isEmpty())
         assertTrue(fixture.memories.memories.value.isEmpty())
+        assertTrue(fixture.prompts.items.value.isEmpty())
+        assertTrue(fixture.personas.items.value.isEmpty())
         assertNull(fixture.profile.photo.value)
         // The addresses the app was built with apply again, and nothing of the user's is left in the settings.
         assertEquals(Fixture.DEFAULTS, fixture.settings.settings.value)
@@ -140,6 +148,8 @@ class EraseTests {
         assertTrue(fixture.conversationFiles.isEmpty())
         assertTrue(fixture.projectFiles.isEmpty())
         assertTrue(fixture.memoryFile.isEmpty())
+        assertTrue(fixture.promptFile.isEmpty())
+        assertTrue(fixture.personaFile.isEmpty())
         assertNull(fixture.photoFile)
         assertNull(fixture.settingsText)
         // A launch after erasing starts from the defaults, as a fresh install does.
@@ -225,21 +235,25 @@ class EraseTests {
             val defaults = ServerSettings(ollamaAddress = "https://built-in.example")
             val conversations = ConversationStore(ConversationDataProvider.live(directory))
             val projects = ProjectStore(ProjectDataProvider.live(directory))
-            val memories = MemoryStore(MemoryDataProvider.live(directory))
+            val memories = MemoryStore(ListDataProvider.memories(directory)).also { it.load() }
+            val prompts = promptStore(ListDataProvider.prompts(directory))
+            val personas = personaStore(ListDataProvider.personas(directory))
             val profile = ProfileStore(ProfilePhotoProvider.live(directory))
             val settings = SettingsStore(defaults, SettingsDataProvider.live(directory))
             conversations.save(Conversation(title = "Holiday", messages = listOf(Message(role = MessageRole.USER, text = "Hi"))))
             projects.save(Project(name = "Garden"))
             memories.apply(MemoryRequest.Save("Lives in Brisbane"), isFromUser = true)
+            prompts.save("Summarise", "Summarise this.")
+            personas.save(PersonaDraft("Code reviewer", "Review code for bugs first."))
             profile.setPhoto(byteArrayOf(1, 2, 3))
             settings.update(defaults.copy(ollamaAddress = "https://mine.example", nickname = "Sam"))
             assertEquals(listOf<Byte>(1, 2, 3), ProfilePhotoProvider.live(directory).load()?.toList())
 
-            EraseInteractor(EraseInteractor.Stores(conversations, projects, memories, profile, settings, emptyTasks())).eraseAll()
+            EraseInteractor(EraseInteractor.Stores(conversations, projects, memories, profile, settings, emptyTasks(), prompts, personas)).eraseAll()
 
-            val left = directory.walkTopDown().filter { it.isFile }.map { it.name to it.readText() }.toList()
-            // The memories are one file, which now holds an empty list; nothing else is left at all.
-            assertEquals(listOf("memories.json" to "[]"), left)
+            val left = directory.walkTopDown().filter { it.isFile }.map { it.name to it.readText() }.toSet()
+            // The memories, the prompts and the personas are one file each, which now holds an empty list; nothing else is left at all.
+            assertEquals(setOf("memories.json" to "[]", "prompts.json" to "[]", "personas.json" to "[]"), left)
             assertTrue(ConversationDataProvider.live(directory).loadAll().isEmpty())
             assertTrue(ProjectDataProvider.live(directory).loadAll().isEmpty())
             assertNull(ProfilePhotoProvider.live(directory).load())
@@ -262,7 +276,7 @@ class EraseTests {
         val profile = ProfileStore(ProfilePhotoProvider(load = { null }, save = {}, delete = {}))
         val settings = SettingsStore(ServerSettings(), SettingsDataProvider(load = { null }, save = {}))
         val subject = EraseInteractor(
-            EraseInteractor.Stores(device.conversations, device.projects, device.memories, profile, settings, device.tasks),
+            EraseInteractor.Stores(device.conversations, device.projects, device.memories, profile, settings, device.tasks, emptyPrompts(), emptyPersonas()),
             removeNotifications = { order += "notifications" },
             stopSync = {
                 order += "sync"
@@ -285,6 +299,12 @@ class EraseTests {
         assertTrue(hub.all.none { it.deleted })
     }
 }
+
+/** A store of saved prompts with nothing in it. */
+internal fun emptyPrompts() = promptStore(PromptDataProvider(load = { emptyList() }, save = {}))
+
+/** A store of personas with nothing in it. */
+internal fun emptyPersonas() = personaStore(PersonaDataProvider(load = { emptyList() }, save = {}))
 
 /** A task store with nothing in it, for tests that have no tasks. */
 internal fun emptyTasks() = TaskStore(TaskDataProvider(loadAll = { emptyList() }, save = {}, delete = {}))

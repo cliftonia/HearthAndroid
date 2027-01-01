@@ -169,8 +169,7 @@ class CanvasExtractor {
 
     /** A title on one line and of a sensible length; `null` when nothing is left of it. */
     private fun tidied(title: String): String? {
-        val words = title.split(TextPatterns.WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ")
-        return words.clipped(MAXIMUM_TITLE_LENGTH).ifEmpty { null }
+        return title.collapsingWhitespace.clipped(MAXIMUM_TITLE_LENGTH).ifEmpty { null }
     }
 
     /** The few character references a title is likely to hold, as the characters they stand for. */

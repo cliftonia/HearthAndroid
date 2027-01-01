@@ -11,7 +11,8 @@ class TaskNotificationPlanner {
      * should be posted.
      */
     fun notice(conversation: Conversation, isEnabled: Boolean, isOnScreen: Boolean, fallbackTitle: String): ReplyNotification? {
-        if (!isEnabled || isOnScreen || conversation.taskId == null || conversation.isPrivate) return null
+        val isWanted = isEnabled && !isOnScreen
+        if (!isWanted || conversation.taskId == null || conversation.isPrivate) return null
         val answer = conversation.messages.lastOrNull { it.role == MessageRole.ASSISTANT } ?: return null
         val excerpt = ReplyNotificationPlanner.excerpt(answer.text)
         if (excerpt.isEmpty()) return null

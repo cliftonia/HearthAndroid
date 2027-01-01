@@ -1,6 +1,7 @@
 package app.hearth.data
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -17,23 +18,38 @@ class FileStoreService(private val directory: File) {
      */
     private val writes = Mutex()
 
-    /** Writes the text under the name, replacing whatever was there. */
-    suspend fun save(text: String, name: String) = writes.withLock { write(text, name) }
+    /**
+     * Writes the text under the name, replacing whatever was there.
+     *
+     * @param isDurable Whether the text is flushed to the disk itself before it takes its name: for a text that
+     *   something else is then removed in favour of, which must not be lost with the power. It costs a wait on the
+     *   disk, so what is saved often, and is only ever its own latest copy, goes without.
+     */
+    suspend fun save(text: String, name: String, isDurable: Boolean = false) = writes.withLock { write(text, name, isDurable) }
 
     /**
      * Writes under the name the text that [encode] gives, replacing whatever was there. The text is made off the
      * caller's thread, and only once this save's turn has come: its place among the writes and removals is taken
      * when it is asked for, so a save that takes long to encode is still not overtaken by one asked for after it.
      */
-    suspend fun saveEncoded(name: String, encode: () -> String) = writes.withLock {
-        write(withContext(Dispatchers.Default) { encode() }, name)
+    suspend fun saveEncoded(name: String, isDurable: Boolean = false, encode: () -> String) = writes.withLock {
+        write(withContext(Dispatchers.Default) { encode() }, name, isDurable)
     }
 
-    private suspend fun write(text: String, name: String) = withContext(Dispatchers.IO) {
+    private suspend fun write(text: String, name: String, isDurable: Boolean) = withContext(Dispatchers.IO) {
         directory.mkdirs()
         // Written beside the target and moved into place, so a crash never leaves half a file.
         val temporary = File(directory, "$name.tmp")
-        temporary.writeText(text)
+        if (isDurable) {
+            FileOutputStream(temporary).use { output ->
+                val writer = output.writer(Charsets.UTF_8)
+                writer.write(text)
+                writer.flush()
+                output.fd.sync()
+            }
+        } else {
+            temporary.writeText(text)
+        }
         if (!temporary.renameTo(File(directory, name))) {
             File(directory, name).writeText(text)
             temporary.delete()
@@ -58,12 +74,30 @@ class FileStoreService(private val directory: File) {
         File(directory, name).takeIf { it.isFile }?.readBytes()
     }
 
+    /**
+     * The bytes of the file of that name, or `null` if there is none, read on the caller's own thread: for a caller
+     * that is already off the main thread and must not be overtaken while it reads.
+     */
+    fun loadBytesNow(name: String): ByteArray? = File(directory, name).takeIf { it.isFile }?.readBytes()
+
     /** The text of every file in the directory, in no particular order. Files that were set aside are left out. */
     suspend fun loadAll(): List<String> = withContext(Dispatchers.IO) {
-        directory.listFiles { file -> file.isFile && !file.name.endsWith(".tmp") && !file.name.endsWith(CORRUPT_SUFFIX) }
-            ?.map { it.readText() }
-            .orEmpty()
+        kept().map { it.readText() }
     }
+
+    /**
+     * What [decode] makes of every file in the directory, in no particular order, leaving out those it gives `null`
+     * for. Each file is read and decoded before the next is read, so the text of only one is held at a time: a
+     * directory of many large files is never held whole as text beside what was made of it. Files that were set
+     * aside are left out.
+     */
+    suspend fun <T : Any> loadEach(decode: suspend (String) -> T?): List<T> = withContext(Dispatchers.IO) {
+        kept().mapNotNull { decode(it.readText()) }
+    }
+
+    /** The files kept in the directory: not one half written, nor one set aside. */
+    private fun kept(): List<File> =
+        directory.listFiles { file -> file.isFile && !file.name.endsWith(".tmp") && !file.name.endsWith(CORRUPT_SUFFIX) }?.toList().orEmpty()
 
     /** The text of the file of that name, or `null` if there is none. */
     suspend fun load(name: String): String? = withContext(Dispatchers.IO) {

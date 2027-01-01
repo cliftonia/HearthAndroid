@@ -45,7 +45,13 @@ internal fun CanvasCodeSection(code: String, isWriting: Boolean, modifier: Modif
         )
         SelectionContainer(Modifier.weight(1f)) {
             val codeInset = Modifier.padding(start = HearthTheme.spacing.xs, top = inset, end = inset, bottom = inset)
-            Text(code, color = colors.ink, style = HearthTheme.type.code, softWrap = false, modifier = Modifier.horizontalScroll(rememberScrollState()).then(codeInset))
+            Text(
+                code,
+                color = colors.ink,
+                style = HearthTheme.type.code,
+                softWrap = false,
+                modifier = Modifier.horizontalScroll(rememberScrollState()).then(codeInset),
+            )
         }
     }
 }

@@ -2,16 +2,21 @@ package app.hearth.settings
 
 import android.util.Log
 import app.hearth.domain.ChatError
+import app.hearth.domain.ChatImportOutcome
 import app.hearth.domain.ChatModel
 import app.hearth.domain.CloudUsageStore
 import app.hearth.domain.EraseInteractor
 import app.hearth.domain.ImageCapabilities
 import app.hearth.domain.ImageInteractor
+import app.hearth.domain.MeaningSearchStore
 import app.hearth.domain.Memory
 import app.hearth.domain.MemoryId
 import app.hearth.domain.MemoryRequest
 import app.hearth.domain.MemoryStore
+import app.hearth.domain.MemoryTidyPlan
 import app.hearth.domain.ModelStore
+import app.hearth.domain.PersonaStore
+import app.hearth.domain.PromptStore
 import app.hearth.domain.NotificationKind
 import app.hearth.domain.NotificationProvider
 import app.hearth.domain.ProfileStore
@@ -40,12 +45,18 @@ interface SettingsPresenterDelegate {
     /** The user is done; the addresses may have changed. */
     fun settingsPresenterDidFinish()
 
+    /** The user asked to read the welcome tour again. */
+    fun settingsPresenterDidRequestTour()
+
     /** Everything on the device has been erased; the app is to start afresh, as on first launch. */
     fun settingsPresenterDidErase()
 }
 
 /** The pages of the settings: the list of them all, the pages it leads to, and the task editor the tasks page leads to. */
-enum class SettingsPageKind { MAIN, PROFILE, MEMORY, WEB_SEARCH, TASKS, TASK, VOICE, PICTURES, NOTIFICATIONS, SERVERS, SYNC }
+enum class SettingsPageKind {
+    MAIN, PROFILE, MEMORY, PROMPTS, PERSONAS, WEB_SEARCH, MEANING_SEARCH, TASKS, TASK, VOICE, PICTURES, NOTIFICATIONS, SERVERS, SYNC, CLOUD_PROVIDERS,
+    CLOUD_PROVIDER
+}
 
 /** What went wrong with the photo on the profile page, or with erasing on the list, for the page to put into words. */
 enum class ProfileErrorKind { PHOTO_FAILED, ERASE_FAILED }
@@ -76,14 +87,21 @@ enum class VoicePreviewKind { IDLE, PLAYING, FAILED }
  *
  * Moving between the pages, and the profile, notifications, sync, cloud usage and scheduled tasks pages, have their actions in the
  * files beside this one (`SettingsPresenterPages.kt`, `SettingsPresenterProfile.kt`, `SettingsPresenterNotifications.kt`,
- * `SettingsPresenterSync.kt`, `SettingsPresenterCloudUsage.kt`, `SettingsPresenterTasks.kt`), which is why some of its state is `internal` and not `private`.
+ * `SettingsPresenterSync.kt`, `SettingsPresenterCloudUsage.kt`, `SettingsPresenterCloudProviders.kt`, `SettingsPresenterTasks.kt`,
+ * `SettingsPresenterMeaningSearch.kt`),
+ * which is why some of its state is `internal` and not `private`.
  */
 class SettingsPresenter(internal val scope: CoroutineScope, internal val dependencies: Dependencies) {
     /** What the settings are run with. */
+    // Everything the settings are given is named here, on purpose: a holder split to pass a count would only hide what it needs.
+    @Suppress("LongParameterList")
     class Dependencies(
         val settingsStore: SettingsStore,
         val modelStore: ModelStore,
         val memoryStore: MemoryStore,
+        /** The saved prompts and the personas, each kept on this device. */
+        val promptStore: PromptStore,
+        val personaStore: PersonaStore,
         val profileStore: ProfileStore,
         /** How much of the cloud plan is used, and the key that lets it be asked about. */
         val cloudUsageStore: CloudUsageStore,
@@ -97,8 +115,14 @@ class SettingsPresenter(internal val scope: CoroutineScope, internal val depende
         val tasks: TaskControls,
         /** What the sync page is built from. */
         val sync: SyncControls,
+        /** Searching the chats by what they mean: the index, how far it has been read, and the server's embedding models. */
+        val meaningSearch: MeaningSearchStore,
         /** Holds a forgotten memory back while that can be undone. */
         val undo: UndoPresenter = UndoPresenter(),
+        /** Asks a model for a tidier list of memories; `null` when it proposes no change. Nothing is changed by it. */
+        val tidyPlan: suspend (List<Memory>, ChatModel, ServerSettings) -> MemoryTidyPlan? = { _, _, _ -> null },
+        /** Reads the ChatGPT export at an address the file picker gave and adds its chats. It throws a `ChatImportError`. */
+        val importChats: suspend (String) -> ChatImportOutcome = { ChatImportOutcome(importedCount = 0) },
     )
 
     private val settingsStore = dependencies.settingsStore
@@ -106,6 +130,18 @@ class SettingsPresenter(internal val scope: CoroutineScope, internal val depende
     private val memoryStore = dependencies.memoryStore
     private val speech = dependencies.speech
     private val image = dependencies.image
+
+    /** The fields and the list of the saved prompts page, and of the personas page. */
+    val promptEditor = promptEditor(scope, dependencies.promptStore)
+    val personaEditor = personaEditor(scope, dependencies.personaStore)
+
+    /** Bringing chats in from another service's export. */
+    val chatImporter = ChatImporter(scope, dependencies.importChats)
+
+    /** The tidying of the memory page. */
+    val memoryTidier = MemoryTidier(scope, memoryStore, settingsStore, modelStore, dependencies.tidyPlan) {
+        pageState.value == SettingsPageKind.MEMORY
+    }
     internal val pageState = MutableStateFlow(SettingsPageKind.MAIN)
     internal val profileErrorState = MutableStateFlow<ProfileErrorKind?>(null)
     internal val erasingState = MutableStateFlow(false)
@@ -116,6 +152,9 @@ class SettingsPresenter(internal val scope: CoroutineScope, internal val depende
     internal val syncCheckState = MutableStateFlow<SyncCheck?>(null)
     internal val cloudKeyDraftState = MutableStateFlow("")
     internal val cloudKeySaveFailedState = MutableStateFlow(false)
+
+    /** What is typed on a cloud provider's page, and how its last save or test went. */
+    val cloudProviderForm = CloudProviderForm()
     internal val taskDraftState = MutableStateFlow<TaskDraft?>(null)
     internal val taskErrorState = MutableStateFlow<ErrorViewConfiguration?>(null)
 
@@ -128,6 +167,9 @@ class SettingsPresenter(internal val scope: CoroutineScope, internal val depende
 
     /** The chat server's address as the servers page was opened, to tell on leaving whether it changed. */
     internal var serversOpenedWith: String? = null
+
+    /** Where the chat server's address led when the index of meanings was last cleared for it; `null` off the servers page. */
+    internal var serversActedOn: String? = null
     internal val testState = MutableStateFlow<ConnectionTest?>(null)
     private val voiceState = MutableStateFlow<List<String>>(emptyList())
     private val previewState = MutableStateFlow(VoicePreviewKind.IDLE)
@@ -205,7 +247,7 @@ class SettingsPresenter(internal val scope: CoroutineScope, internal val depende
         scope.launch {
             testState.value = try {
                 modelStore.refresh(current)
-                ConnectionTest.Succeeded(modelStore.models.value.size)
+                ConnectionTest.Succeeded(modelStore.serverModels.value.size)
             } catch (failure: ChatError) {
                 ConnectionTest.Failed(ErrorViewConfiguration.from(failure))
             }
@@ -323,6 +365,8 @@ class SettingsPresenter(internal val scope: CoroutineScope, internal val depende
         pageState.value = SettingsPageKind.MAIN
         isTaskFromChat = false
         stopVoicePreviewAction()
+        // How the last import went is not said again the next time the settings open.
+        chatImporter.reset()
         delegate?.settingsPresenterDidFinish()
     }
 

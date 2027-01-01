@@ -30,6 +30,19 @@ class ResearchCitationTransformer {
         return ResearchReport(rewritten.trim(), kept.map { sources[it - 1] })
     }
 
+    /**
+     * Every number the text cites outside code, however the citation is written: `[1, 2]` is two, `[3-5]` three. It
+     * is what tells which of the passages of reference files a reply drew on ([DocumentCitations]).
+     */
+    fun citedNumbers(text: String): Set<Int> {
+        val cited = sortedSetOf<Int>()
+        rewritingCitations(text) { numbers ->
+            cited += numbers
+            numbers
+        }
+        return cited
+    }
+
     // Citations
 
     /**

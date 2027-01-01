@@ -1,5 +1,6 @@
 package app.hearth.domain
 
+import app.hearth.data.OllamaChatChunkDto
 import app.hearth.data.OllamaChatRequestDto
 import app.hearth.data.OllamaMessageDto
 import app.hearth.data.OllamaModelDto
@@ -14,42 +15,88 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.transform
 
-/** The model server as the domain sees it. Each function takes the server's address first. */
+/**
+ * The models as the domain sees them, wherever they are found. Each function takes the chat server's address first,
+ * which a cloud provider's model does not need: the model's identifier says where it is found (`ChatRouter`).
+ */
 class ChatDataProvider(
-    /** The models the server can hold a conversation with. */
+    /** The models the chat server can hold a conversation with. The cloud providers' are asked for by their store. */
     val fetchModels: suspend (String) -> List<ChatModel>,
     /** A reply as it is written, piece by piece. */
-    val streamChat: (String, ChatRequest) -> Flow<ChatDelta>,
+    val streamChat: (String?, ChatRequest) -> Flow<ChatDelta>,
     /** A whole reply at once, for short jobs such as naming a conversation. */
-    val complete: suspend (String, ChatRequest) -> String,
+    val complete: suspend (String?, ChatRequest) -> String,
+    /** The most tokens the given model can take in at once; `null` when that is not known. */
+    val contextLimit: suspend (String?, ChatModel) -> Int? = { _, _ -> null },
 ) {
     companion object {
-        /** The provider that talks to a real Ollama server. */
-        fun live(): ChatDataProvider = live(OllamaService())
+        /** The provider that talks to a real Ollama server, and to the cloud providers the user has keys for. */
+        fun live(cloud: CloudProviderDataProvider): ChatDataProvider = live(OllamaService(), cloud)
 
-        internal fun live(service: OllamaService): ChatDataProvider {
+        internal fun live(service: OllamaService, cloud: CloudProviderDataProvider = CloudProviderDataProvider.inMemory()): ChatDataProvider =
+            routed(ChatRouter(server = ollama(service), cloud = cloud.transport, endpoint = cloud::endpoint))
+
+        /** Sends each request by the transport its model is found at. */
+        fun routed(router: ChatRouter): ChatDataProvider = ChatDataProvider(
+            fetchModels = { serverUrl -> router.server.fetchModels(CloudEndpoint(serverUrl)) },
+            streamChat = { serverUrl, request ->
+                flow {
+                    val route = router.route(request.model, serverUrl)
+                    emitAll(route.transport.streamChat(route.endpoint, request))
+                }
+            },
+            complete = { serverUrl, request ->
+                val route = router.route(request.model, serverUrl)
+                route.transport.complete(route.endpoint, request)
+            },
+            contextLimit = { serverUrl, model ->
+                val route = try {
+                    router.route(model, serverUrl)
+                } catch (_: ChatError) {
+                    null
+                }
+                route?.let { it.transport.contextLimit(it.endpoint, model) }
+            },
+        )
+
+        /** The transport that talks to an Ollama server. */
+        internal fun ollama(service: OllamaService): ChatTransport {
             val contexts = ContextRoomCache { baseUrl, model ->
                 val shown = service.showModel(baseUrl, model.raw)
                 ModelContext(limit = shown.contextLength, fixed = shown.fixedContextLength)
             }
-            return ChatDataProvider(
-                fetchModels = { baseUrl -> service.fetchModels(baseUrl).mapNotNull(::chatModel) },
-                streamChat = { baseUrl, request ->
+            return ChatTransport(
+                fetchModels = { endpoint -> service.fetchModels(endpoint.baseUrl).mapNotNull(::chatModel) },
+                streamChat = { endpoint, request ->
                     flow {
-                        val room = contexts.room(request, baseUrl)
-                        emitAll(service.streamChat(baseUrl, requestDto(request, stream = true, room = room)))
+                        val room = contexts.room(request, endpoint.baseUrl)
+                        emitAll(service.streamChat(endpoint.baseUrl, requestDto(request, stream = true, room = room)))
                     }.transform { chunk ->
                         chunk.message?.thinking?.takeIf { it.isNotEmpty() }?.let { emit(ChatDelta.Thinking(it)) }
                         chunk.message?.content?.takeIf { it.isNotEmpty() }?.let { emit(ChatDelta.Text(it)) }
                         chunk.message?.toolCalls.orEmpty().mapNotNull(::delta).forEach { emit(it) }
+                        statistics(chunk)?.let { emit(ChatDelta.Statistics(it)) }
                     }
                 },
-                complete = { baseUrl, request ->
-                    val room = contexts.room(request, baseUrl)
-                    service.chat(baseUrl, requestDto(request, stream = false, room = room)).message?.content.orEmpty()
+                complete = { endpoint, request ->
+                    val room = contexts.room(request, endpoint.baseUrl)
+                    service.chat(endpoint.baseUrl, requestDto(request, stream = false, room = room)).message?.content.orEmpty()
                 },
+                contextLimit = { endpoint, model -> contexts.limit(model.id, endpoint.baseUrl) },
             )
         }
+
+        /**
+         * The figures on the last piece of a streamed reply; `null` for a piece that carries none, as every piece
+         * before the last does, and as the last does from a server that does not report them.
+         */
+        internal fun statistics(chunk: OllamaChatChunkDto): ReplyStatistics? = ReplyStatistics(
+            outputTokens = chunk.evalCount,
+            generationSeconds = chunk.evalDurationNanoseconds?.let { it / NANOSECONDS_PER_SECOND },
+            promptTokens = chunk.promptEvalCount,
+        ).takeUnless { it.isEmpty }
+
+        private const val NANOSECONDS_PER_SECOND = 1_000_000_000.0
 
         /** `null` for models that cannot hold a conversation, such as embedding models. */
         internal fun chatModel(dto: OllamaModelDto): ChatModel? {

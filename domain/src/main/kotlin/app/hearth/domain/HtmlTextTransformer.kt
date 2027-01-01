@@ -16,7 +16,7 @@ class HtmlTextTransformer {
         val bytes = mainContent(html.toByteArray(Charsets.UTF_8).let { it.copyOf(minOf(it.size, MAXIMUM_INPUT_LENGTH)) })
         val text = decodingEntities(String(strippingMarkup(bytes), Charsets.UTF_8))
         return text.lines()
-            .map { line -> line.split(TextPatterns.WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ") }
+            .map { it.collapsingWhitespace }
             .filter { it.isNotEmpty() }
             .joinToString("\n")
             .clipped(maximumLength)
@@ -33,45 +33,53 @@ class HtmlTextTransformer {
     }
 
     /** Drops comments, tags and the contents of scripts, styles, navigation and the like. */
-    private fun strippingMarkup(bytes: ByteArray): ByteArray {
-        val result = ByteArrayOutputStream(bytes.size)
+    private fun strippingMarkup(bytes: ByteArray): ByteArray = MarkupStripper(bytes).stripped()
+
+    private inner class MarkupStripper(private val bytes: ByteArray) {
+        private val result = ByteArrayOutputStream(bytes.size)
+
         // A search that finds nothing ahead is made once: nothing later can succeed where it failed.
-        val unclosedElements = mutableSetOf<String>()
-        var hasClosingBracketAhead = true
-        var index = 0
-        while (index < bytes.size) {
-            if (bytes[index] != LESS_THAN) {
-                result.write(bytes[index].toInt())
-                index += 1
-                continue
+        private val unclosedElements = mutableSetOf<String>()
+        private var hasClosingBracketAhead = true
+
+        fun stripped(): ByteArray {
+            var index = 0
+            while (index < bytes.size) {
+                index = when {
+                    bytes[index] != LESS_THAN -> afterText(index)
+                    // A comment that never closes takes the rest of the page with it.
+                    matches(COMMENT_OPEN, bytes, index) -> (firstIndex(COMMENT_CLOSE, bytes, index + 4) ?: break) + 3
+                    else -> afterTag(index)
+                }
             }
-            if (matches(COMMENT_OPEN, bytes, index)) {
-                val end = firstIndex(COMMENT_CLOSE, bytes, index + 4) ?: return result.toByteArray()
-                index = end + 3
-                continue
-            }
+            return result.toByteArray()
+        }
+
+        private fun afterText(index: Int): Int {
+            result.write(bytes[index].toInt())
+            return index + 1
+        }
+
+        /** Passes over the tag that begins here, and over all that is inside it when it is an element that is not shown. */
+        private fun afterTag(index: Int): Int {
             val name = tagName(bytes, index)
             if (name in HIDDEN_ELEMENTS && name !in unclosedElements) {
                 val closing = firstIndex("</$name".toByteArray(), bytes, index + 1)
                 if (closing != null) {
-                    index = (indexOf(GREATER_THAN, bytes, closing) ?: (bytes.size - 1)) + 1
                     result.write(' '.code)
-                    continue
+                    return (indexOf(GREATER_THAN, bytes, closing) ?: (bytes.size - 1)) + 1
                 }
                 unclosedElements += name
             }
             val end = if (hasClosingBracketAhead) indexOf(GREATER_THAN, bytes, index) else null
             if (end != null) {
                 result.write(if (name in LINE_BREAKING_TAGS) '\n'.code else ' '.code)
-                index = end + 1
-            } else {
-                // No tag can close from here on, so the bracket is text.
-                hasClosingBracketAhead = false
-                result.write(bytes[index].toInt())
-                index += 1
+                return end + 1
             }
+            // No tag can close from here on, so the bracket is text.
+            hasClosingBracketAhead = false
+            return afterText(index)
         }
-        return result.toByteArray()
     }
 
     /** The lower-cased name of the tag opening at the index, with its leading slash if it is a closing tag. */

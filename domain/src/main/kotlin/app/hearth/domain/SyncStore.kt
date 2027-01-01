@@ -74,7 +74,6 @@ class SyncStore(
         // cannot leave the old hub's token to be sent to the new one.
         if (isOtherHub) {
             journal = journal.forgettingHub()
-            tooLarge.clear()
             lastSyncedState.value = null
             failureState.value = null
             persistJournal()
@@ -111,6 +110,8 @@ class SyncStore(
                 journal = journal.copy(
                     tombstones = journal.tombstones + (change.key to SyncStamp(change.at, journal.installId)),
                     unknownFields = journal.unknownFields - change.key,
+                    keptHere = journal.keptHere - change.key,
+                    refused = journal.refused - change.key,
                 )
                 persistJournal()
             }
@@ -120,10 +121,28 @@ class SyncStore(
     // Running a sync
 
     /**
-     * The items found too large for the hub, each at the version that was. Kept only while the app runs, and only for
-     * the hub that refused them: after a restart, or for another hub, each is weighed once more.
+     * The items found too large for the hub, each at the version that was: kept in the journal, so that after a
+     * restart one that has not changed is still passed over before it is built. For another hub each is weighed
+     * once more.
      */
-    val tooLarge = mutableMapOf<SyncItemKey, SyncStamp>()
+    val tooLarge: Map<SyncItemKey, SyncStamp> get() = journal.refused
+
+    /** Whether an item is kept on this device as it is because the hub could not take it for its size. */
+    fun isKeptHere(key: SyncItemKey): Boolean = key in journal.keptHere
+
+    /**
+     * Notes that an item is too large for the hub at the given version. It is from then kept here ([isKeptHere]),
+     * and remembered so across restarts, since a copy of such a project from another device must never replace it.
+     */
+    fun markTooLarge(key: SyncItemKey, stamp: SyncStamp) {
+        if (journal.refused[key] == stamp && key in journal.keptHere) return
+        journal = journal.copy(keptHere = journal.keptHere + key, refused = journal.refused + (key to stamp))
+    }
+
+    /** The hub took the item, or it has gone: it is no longer too large. */
+    fun clearTooLarge(key: SyncItemKey) {
+        if (key in journal.keptHere || key in journal.refused) journal = journal.copy(keptHere = journal.keptHere - key, refused = journal.refused - key)
+    }
 
     /** Changes the journal in memory; [persistJournal] writes it. */
     fun updateJournal(change: (SyncJournal) -> SyncJournal) {
@@ -171,7 +190,6 @@ class SyncStore(
         failureState.value = null
         syncingState.value = false
         journal = SyncJournal()
-        tooLarge.clear()
         lastSyncedState.value = null
         writes.withLock {
             try {

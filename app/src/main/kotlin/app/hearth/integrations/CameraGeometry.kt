@@ -72,7 +72,7 @@ object CameraGeometry {
      */
     fun previewFit(viewWidth: Int, viewHeight: Int, geometry: CameraPreviewGeometry, displayDegrees: Int): PreviewFit? {
         val size = geometry.size
-        if (viewWidth <= 0 || viewHeight <= 0 || size.width <= 0 || size.height <= 0) return null
+        if (minOf(viewWidth, viewHeight, size.width, size.height) <= 0) return null
         // The picture as it stands upright with the phone held its natural way up.
         val isSensorSideways = geometry.sensorDegrees % HALF_TURN != 0
         val naturalWidth = (if (isSensorSideways) size.height else size.width).toFloat()
@@ -86,7 +86,11 @@ object CameraGeometry {
         val drawnHeight = contentHeight * scale
         return if (isScreenSideways) {
             // The quarter turn that follows swaps the sides, so they are set out swapped here.
-            PreviewFit(drawnHeight / viewWidth, drawnWidth / viewHeight, if (displayDegrees == QUARTER_TURN) -QUARTER_TURN.toFloat() else QUARTER_TURN.toFloat())
+            PreviewFit(
+                drawnHeight / viewWidth,
+                drawnWidth / viewHeight,
+                if (displayDegrees == QUARTER_TURN) -QUARTER_TURN.toFloat() else QUARTER_TURN.toFloat(),
+            )
         } else {
             PreviewFit(drawnWidth / viewWidth, drawnHeight / viewHeight, displayDegrees.toFloat())
         }

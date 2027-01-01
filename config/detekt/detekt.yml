@@ -1,0 +1,69 @@
+# Built on detekt's defaults (buildUponDefaultConfig); only what differs is written here.
+# The limits are the ones the iPhone app's SwiftLint holds: lines 160, files 400, functions 50, types 250, parameters 5.
+# Two limits are not detekt rules here and are held by the root build script's `checkSourceFiles` task instead: the
+# 400-line file limit (detekt has none), and no print() (ForbiddenMethodCall needs resolved types, which this detekt
+# cannot work out from the project's newer Kotlin).
+# Thresholds are "report at this many", so each is one more than what is allowed.
+
+build:
+  maxIssues: 0
+
+config:
+  validation: true
+  warningsAsErrors: true
+
+complexity:
+  LargeClass:
+    threshold: 251
+    # A test class is held by the 600-line file limit instead.
+    excludes: ['**/src/test/**']
+  CyclomaticComplexMethod:
+    # A `when` that only maps one value to another is a table, not branching logic.
+    ignoreSimpleWhenEntries: true
+  LongMethod:
+    threshold: 51
+  LongParameterList:
+    functionThreshold: 6
+    constructorThreshold: 9
+    ignoreDefaultParameters: true
+    ignoreDataClasses: true
+    ignoreAnnotated: ['Composable']
+  TooManyFunctions:
+    # A presenter's actions are split over files of extension functions, and a coordinator implements every delegate.
+    thresholdInFiles: 30
+    thresholdInClasses: 30
+    thresholdInInterfaces: 30
+    thresholdInObjects: 30
+    thresholdInEnums: 30
+    ignoreOverridden: true
+    ignorePrivate: true
+
+exceptions:
+  # A presenter or a provider is the last stop for a failure: it catches whatever came, logs the class name only
+  # (a message can carry an address or what was typed) and shows an error. Both rules ask for the opposite.
+  TooGenericExceptionCaught:
+    active: false
+  SwallowedException:
+    active: false
+
+naming:
+  # A presenter's file of extension functions often holds one small class beside them (ChatPresenterNotifications.kt).
+  MatchingDeclarationName:
+    active: false
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+
+style:
+  MaxLineLength:
+    maxLineLength: 160
+  # Leaving early is the house style, as `guard` is on the iPhone; counting exits is not a limit the two apps share.
+  ReturnCount:
+    active: false
+  ThrowsCount:
+    active: false
+  LoopWithTooManyJumpStatements:
+    active: false
+  # Not a limit the iPhone app holds. What is left outside Compose is protocol tables: address ranges, status codes,
+  # regex groups, a picture workflow's settings.
+  MagicNumber:
+    active: false

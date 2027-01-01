@@ -55,6 +55,13 @@ data class ServerSettings(
     val isReplyNotificationsEnabled: Boolean = false,
     /** Whether a notification is posted when a scheduled task's answer arrives while the app is not on screen. */
     val isTaskNotificationsEnabled: Boolean = false,
+    /**
+     * Whether the chat list's search also finds chats by what they mean, which has the chat server's embedding model
+     * read every chat that is not private. Off until the user switches it on.
+     */
+    val isMeaningSearchEnabled: Boolean = false,
+    /** The chat server's name for the embedding model the chats are read with. Blank while none has been chosen. */
+    val embeddingModel: String = "",
 ) {
     /** Each address made ready to connect to. `null` while nothing usable has been typed. */
     val ollamaUrl: String? get() = normalised(ollamaAddress)

@@ -26,9 +26,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,22 +45,31 @@ import app.hearth.shared.rememberConversationExporter
 import app.hearth.shared.share
 
 /**
- * One saved chat: tap to open it, or hold it or use its menu to pin or rename it, file it in a project, share it
- * or delete it.
+ * One saved chat: tap to open it, or hold it or use its menu to pin or rename it, file it in a project, tag it,
+ * share it or delete it.
  *
  * Before its name stands the symbol that says what kind it is: a clock for the answer a scheduled task filed, and a
  * speech bubble for every other chat. [hasProjectMark] is whether a chat that is in a project is marked as such.
  * Among a project's own chats the mark would say nothing, so it is asked for only where every chat is listed.
+ *
+ * A chat a search found in one of its messages has that message's line beneath its title ([match]), and opens at
+ * that message; one found by a tag alone has the tag there ([foundTag]). A chat's tags are not shown in its row: the
+ * first of them are read out with its name.
  */
 @Composable
-internal fun ConversationRow(row: DrawerRow, isSelected: Boolean, hasProjectMark: Boolean, presenter: DrawerPresenter, onRename: () -> Unit) {
+internal fun ConversationRow(
+    row: DrawerRow,
+    isSelected: Boolean,
+    hasProjectMark: Boolean,
+    presenter: DrawerPresenter,
+    match: DrawerSearchMatch? = null,
+    foundTag: String? = null,
+    onRename: () -> Unit,
+) {
     val conversation = row.conversation
     val colors = HearthTheme.colors
-    val context = LocalContext.current
     val title = conversation.title.ifEmpty { stringResource(R.string.untitled) }
-    val exporter = rememberConversationExporter()
     var isMenuOpen by remember { mutableStateOf(false) }
-    val optionsLabel = stringResource(R.string.drawer_chat_options, title)
     val showOptions = stringResource(R.string.drawer_show_options)
     Row(
         Modifier
@@ -65,7 +77,7 @@ internal fun ConversationRow(row: DrawerRow, isSelected: Boolean, hasProjectMark
             .clip(HearthTheme.shapes.tile)
             .background(if (isSelected) colors.pineSoft else Color.Transparent)
             .combinedClickable(role = Role.Button, onLongClickLabel = showOptions, onLongClick = { isMenuOpen = true }) {
-                presenter.selectAction(conversation.id)
+                presenter.selectAction(conversation.id, match?.messageId)
             }
             // The chat open beside the list is heard as the one chosen.
             .semantics { selected = isSelected }
@@ -79,58 +91,86 @@ internal fun ConversationRow(row: DrawerRow, isSelected: Boolean, hasProjectMark
             tint = colors.mute,
             modifier = Modifier.padding(end = HearthTheme.spacing.m).size(HearthTheme.sizes.iconS),
         )
-        // Large text is given a second line before the title is cut short.
-        Text(
+        RowTitle(title, DrawerTags.spoken(conversation), match, foundTag, Modifier.weight(1f))
+        if (conversation.isPrivate) Mark(Icons.Outlined.Lock, stringResource(R.string.chat_private))
+        if (row.isInProject && hasProjectMark) Mark(Icons.Outlined.Folder, stringResource(R.string.project_in_project))
+        OptionsMenu(row, stringResource(R.string.drawer_chat_options, title), isMenuOpen, { isMenuOpen = it }, presenter, onRename)
+    }
+}
+
+/**
+ * A chat's name in its row, with what a search found beneath it where it found something to show. The name is read
+ * out with the first of the chat's tags, which the row does not show.
+ */
+@Composable
+private fun RowTitle(title: String, spokenTags: List<String>, match: DrawerSearchMatch?, foundTag: String?, modifier: Modifier) {
+    // Large text is given a second line before the title is cut short.
+    val lineLimit = if (isLargeFont()) 2 else 1
+    val tags = stringResource(R.string.tags_spoken, spokenTags.joinToString(", "))
+    val spoken = if (spokenTags.isEmpty()) title else stringResource(R.string.tags_row_label, title, tags)
+    when {
+        match != null -> SearchResultLines(title, spoken, match, lineLimit, modifier)
+        // The tag it was found by is read out in the tags' place.
+        foundTag != null -> TagResultLines(title, foundTag, lineLimit, modifier)
+        else -> Text(
             title,
-            color = colors.ink,
+            color = HearthTheme.colors.ink,
             style = HearthTheme.type.listRow,
-            maxLines = if (isLargeFont()) 2 else 1,
+            maxLines = lineLimit,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = if (spokenTags.isEmpty()) modifier else modifier.clearAndSetSemantics { contentDescription = spoken },
         )
-        if (conversation.isPrivate) {
-            Icon(
-                Icons.Outlined.Lock,
-                stringResource(R.string.chat_private),
-                tint = colors.mute,
-                modifier = Modifier.padding(start = HearthTheme.spacing.s).size(HearthTheme.sizes.iconXs),
+    }
+}
+
+/** A small symbol after a chat's name, saying something of it: that it is private, that it is in a project. */
+@Composable
+private fun Mark(icon: ImageVector, label: String) {
+    Icon(icon, label, tint = HearthTheme.colors.mute, modifier = Modifier.padding(start = HearthTheme.spacing.s).size(HearthTheme.sizes.iconXs))
+}
+
+/** The button at the end of a chat's row, and the menu that it and holding the row open. */
+@Composable
+private fun OptionsMenu(
+    row: DrawerRow,
+    label: String,
+    isOpen: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+    presenter: DrawerPresenter,
+    onRename: () -> Unit,
+) {
+    val conversation = row.conversation
+    val colors = HearthTheme.colors
+    val context = LocalContext.current
+    val exporter = rememberConversationExporter()
+    Box {
+        HearthIconButton(Icons.Outlined.MoreVert, label, tint = colors.mute) { onOpenChange(true) }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { onOpenChange(false) }) {
+            val pinLabel = if (conversation.isPinned) R.string.drawer_unpin else R.string.drawer_pin
+            val actions = listOfNotNull(
+                pinLabel to {
+                    Haptics.play(HapticKind.LIGHT)
+                    presenter.pinAction(conversation.id, !conversation.isPinned)
+                },
+                R.string.drawer_rename to onRename,
+                R.string.project_add_ellipsis to { presenter.addToProjectAction(conversation.id) },
+                (R.string.project_remove to { presenter.removeFromProjectAction(conversation.id) }).takeIf { row.isInProject },
+                // A private chat carries no tags, so it is not offered any.
+                (R.string.tags_open to { presenter.tagsAction(conversation.id) }).takeIf { !conversation.isPrivate },
+                R.string.message_share to { share(context, exporter.markdown(conversation)) },
+                R.string.drawer_delete to {
+                    Haptics.play(HapticKind.WARNING)
+                    presenter.deleteAction(conversation.id)
+                },
             )
-        }
-        if (row.isInProject && hasProjectMark) {
-            Icon(
-                Icons.Outlined.Folder,
-                stringResource(R.string.project_in_project),
-                tint = colors.mute,
-                modifier = Modifier.padding(start = HearthTheme.spacing.s).size(HearthTheme.sizes.iconXs),
-            )
-        }
-        Box {
-            HearthIconButton(Icons.Outlined.MoreVert, optionsLabel, tint = colors.mute) { isMenuOpen = true }
-            DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) {
-                val pinLabel = if (conversation.isPinned) R.string.drawer_unpin else R.string.drawer_pin
-                val actions = listOfNotNull(
-                    pinLabel to {
-                        Haptics.play(HapticKind.LIGHT)
-                        presenter.pinAction(conversation.id, !conversation.isPinned)
-                    },
-                    R.string.drawer_rename to onRename,
-                    R.string.project_add_ellipsis to { presenter.addToProjectAction(conversation.id) },
-                    (R.string.project_remove to { presenter.removeFromProjectAction(conversation.id) }).takeIf { row.isInProject },
-                    R.string.message_share to { share(context, exporter.markdown(conversation)) },
-                    R.string.drawer_delete to {
-                        Haptics.play(HapticKind.WARNING)
-                        presenter.deleteAction(conversation.id)
+            actions.forEach { (label, action) ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(label), color = if (label == R.string.drawer_delete) colors.danger else colors.ink) },
+                    onClick = {
+                        onOpenChange(false)
+                        action()
                     },
                 )
-                actions.forEach { (label, action) ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(label), color = if (label == R.string.drawer_delete) colors.danger else colors.ink) },
-                        onClick = {
-                            isMenuOpen = false
-                            action()
-                        },
-                    )
-                }
             }
         }
     }

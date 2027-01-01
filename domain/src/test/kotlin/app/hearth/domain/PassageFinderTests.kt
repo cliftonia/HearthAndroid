@@ -55,7 +55,7 @@ class PassageFinderTests {
             AttachedDocument(name = "paint.txt", text = "The shed is painted green."),
         )
         val history = listOf(Message(role = MessageRole.USER, text = "What happened to the lettuce?"))
-        val builder = PromptBuilder("", project = Project(name = "Garden", documents = documents), projectFence = "FENCE")
+        val builder = PromptBuilder("", project = Project(name = "Garden"), projectFence = "FENCE", projectFiles = ProjectFiles.Texts(documents))
 
         val system = builder.messages(history, emptyList(), now).first().text
 

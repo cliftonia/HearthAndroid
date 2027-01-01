@@ -101,7 +101,10 @@ class OllamaDtoTests {
         // Arguments of the right kind are read as they always were, and written as plain text.
         val whole = OllamaToolArgumentsDto(query = "weather", category = "news", text = "t", id = "m1")
         assertEquals(whole, arguments("""{"query":"weather","category":"news","text":"t","id":"m1"}"""))
-        assertEquals("""{"query":"weather","id":"7"}""", hearthJson.encodeToString(OllamaToolArgumentsDto.serializer(), OllamaToolArgumentsDto(query = "weather", id = "7")))
+        assertEquals(
+            """{"query":"weather","id":"7"}""",
+            hearthJson.encodeToString(OllamaToolArgumentsDto.serializer(), OllamaToolArgumentsDto(query = "weather", id = "7")),
+        )
     }
 
     @Test
@@ -227,6 +230,43 @@ class FileStoreServiceTests {
             store.save("second", "a.json")
             assertTrue(store.setAside("a.json"))
             assertEquals("second", directory.resolve("a.json.corrupt").readText())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a text flushed to the disk before it takes its name reads back as it was written, and leaves nothing half written`() = runBlocking {
+        val directory = Files.createTempDirectory("hearth").toFile()
+        try {
+            val store = FileStoreService(directory)
+            val text = "Sandy loam — 🙂\n".repeat(50_000)
+            store.save("old", "a.txt")
+            store.save(text, "a.txt", isDurable = true)
+            store.saveEncoded("b.json", isDurable = true) { "{}" }
+
+            assertEquals(text, store.load("a.txt"))
+            assertEquals("{}", store.load("b.json"))
+            assertEquals(listOf("a.txt", "b.json"), directory.list().orEmpty().sorted())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `files are read and made into values one at a time, leaving out those that make nothing and those set aside`() = runBlocking {
+        val directory = Files.createTempDirectory("hearth").toFile()
+        try {
+            val store = FileStoreService(directory)
+            assertTrue(store.loadEach { it }.isEmpty())
+            store.save("12", "a.json")
+            store.save("not a number", "b.json")
+            store.save("30", "c.json")
+            store.save("99", "d.json")
+            assertTrue(store.setAside("d.json"))
+            directory.resolve("e.json.tmp").writeText("7")
+
+            assertEquals(listOf(12, 30), store.loadEach { it.toIntOrNull() }.sorted())
         } finally {
             directory.deleteRecursively()
         }

@@ -54,21 +54,7 @@ internal fun SyncPage(presenter: SettingsPresenter) {
     val check by presenter.syncCheck.collectAsStateWithLifecycle()
     val canEnable = canEnableSync(address)
     HearthCard(footer = stringResource(R.string.sync_hub_footer)) {
-        OutlinedTextField(
-            value = address,
-            onValueChange = presenter::syncAddressDraftAction,
-            label = { Text(stringResource(R.string.sync_hub_address)) },
-            placeholder = { Text("https://") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Uri,
-                autoCorrectEnabled = false,
-                capitalization = KeyboardCapitalization.None,
-                imeAction = ImeAction.Done,
-            ),
-            keyboardActions = KeyboardActions(onDone = { presenter.syncAddressAction() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        AddressField(presenter, address)
         TokenField(presenter, tokenDraft, hasToken)
     }
     HearthCard(footer = stringResource(if (canEnable) R.string.sync_switch_detail else R.string.sync_needs_address)) {
@@ -85,19 +71,7 @@ internal fun SyncPage(presenter: SettingsPresenter) {
                 Text(stringResource(R.string.sync_check))
             }
         }
-        check?.let { result ->
-            val (message, colour) = when (result) {
-                SyncCheck.Checking -> stringResource(R.string.settings_checking) to colors.mute
-                SyncCheck.Succeeded -> stringResource(R.string.sync_check_succeeded) to colors.pine
-                is SyncCheck.Failed -> syncFailureWords(result.failure) to colors.danger
-            }
-            Text(
-                message,
-                color = colour,
-                style = HearthTheme.type.footnoteSnug,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
+        check?.let { CheckResult(it) }
     }
     HearthCard(title = stringResource(R.string.sync_status)) {
         val status = syncStatus(isSyncing, failure, lastSyncedAt)
@@ -110,6 +84,43 @@ internal fun SyncPage(presenter: SettingsPresenter) {
             modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
+}
+
+/** Where the hub is. The address is kept as it is typed, and taken up when the keyboard's Done is pressed or the page is left. */
+@Composable
+private fun AddressField(presenter: SettingsPresenter, address: String) {
+    OutlinedTextField(
+        value = address,
+        onValueChange = presenter::syncAddressDraftAction,
+        label = { Text(stringResource(R.string.sync_hub_address)) },
+        placeholder = { Text("https://") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Uri,
+            autoCorrectEnabled = false,
+            capitalization = KeyboardCapitalization.None,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { presenter.syncAddressAction() }),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** How the test of the hub is going, or went. */
+@Composable
+private fun CheckResult(result: SyncCheck) {
+    val colors = HearthTheme.colors
+    val (message, colour) = when (result) {
+        SyncCheck.Checking -> stringResource(R.string.settings_checking) to colors.mute
+        SyncCheck.Succeeded -> stringResource(R.string.sync_check_succeeded) to colors.pine
+        is SyncCheck.Failed -> syncFailureWords(result.failure) to colors.danger
+    }
+    Text(
+        message,
+        color = colour,
+        style = HearthTheme.type.footnoteSnug,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
 
 /**

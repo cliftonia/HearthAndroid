@@ -10,35 +10,69 @@ import kotlinx.coroutines.flow.asStateFlow
  *
  * Like every store, it is changed from the main thread only; its state is read anywhere through the flow. Each
  * change made here is stamped and reported through [onLocalChange] for sync; changes from another device are not.
+ *
+ * The memories are one file, written whole, so nothing is added, changed or brought in until it has been read: a
+ * change made to a list that only looks empty, before the reading or after one that failed, would write over
+ * everything remembered.
  */
 class MemoryStore(private val provider: MemoryDataProvider, private val now: () -> Long = System::currentTimeMillis) {
     private val state = MutableStateFlow<List<Memory>>(emptyList())
     private val ledger = MemoryLedger()
+    private val writer = ListWriter(state, provider.save)
     val memories: StateFlow<List<Memory>> = state.asStateFlow()
 
     /** Told of every change made on this device, for sync. Not told of erasing everything. */
     var onLocalChange: (suspend (SyncLocalChange) -> Unit)? = null
 
-    /** Reads the saved memories from disk, once, when the app starts. */
+    /** Whether the list shown is the one on disk: it has been read, or erased. */
+    private var isLoaded = false
+
+    /** Reads the saved memories from disk, once, when the app starts. Until it has, and after a reading that failed, nothing is written. */
     suspend fun load() {
         state.value = provider.load()
+        isLoaded = true
     }
 
-    /** Applies a change and writes it to disk. A change that could not be written is undone and reported as refused. */
+    /**
+     * Applies a change and writes it to disk. A change that could not be written is undone and reported as refused,
+     * and so is one asked for before the memories have been read, when nothing is written at all.
+     */
     suspend fun apply(request: MemoryRequest, isFromUser: Boolean): MemoryOutcome {
+        if (!isLoaded) return MemoryOutcome.Refused(MemoryRefusal.NOT_STORED)
         val before = state.value
         val result = ledger.applying(request, before, isFromUser, now())
         if (result.memories == before) return result.outcome
         val after = stamped(result.memories, before)
-        state.value = after
         try {
-            provider.save(after)
+            keep(after)
         } catch (failure: IOException) {
-            state.value = before
             return MemoryOutcome.Refused(MemoryRefusal.NOT_STORED)
         }
         report(before, after)
         return result.outcome
+    }
+
+    /**
+     * Makes a tidying the user approved, all of it or none: the memories marked are forgotten and the notes added in
+     * one change, written once, which sync hears of as the additions, changes and deletions it comes to. What may be
+     * changed so is the ledger's to say ([MemoryLedger.replacing]).
+     *
+     * Returns whether the list is now as the tidying meant it to be. If not, it is as it was, as it is when the
+     * memories have not been read.
+     */
+    suspend fun replace(removing: List<Memory>, adding: List<String>): Boolean {
+        if (!isLoaded) return false
+        val before = state.value
+        val replaced = ledger.replacing(removing, adding, before, now()) ?: return false
+        if (replaced == before) return true
+        val after = stamped(replaced, before)
+        try {
+            keep(after)
+        } catch (failure: IOException) {
+            return false
+        }
+        report(before, after)
+        return true
     }
 
     /**
@@ -52,18 +86,13 @@ class MemoryStore(private val provider: MemoryDataProvider, private val now: () 
     }
 
     /**
-     * Forgets everything on this device only, as when the user erases everything; sync is not told. If that cannot be
-     * written to disk, the memories are put back and the failure passed on.
+     * Forgets everything on this device only, as when the user erases everything, whether or not the memories were
+     * read: what could not be read goes too. Sync is not told. If that cannot be written to disk, the memories are put
+     * back and the failure passed on.
      */
     suspend fun eraseAll() {
-        val before = state.value
-        state.value = emptyList()
-        try {
-            provider.save(emptyList())
-        } catch (failure: IOException) {
-            state.value = before
-            throw failure
-        }
+        keep(emptyList())
+        isLoaded = true
     }
 
     // From another device
@@ -76,8 +105,12 @@ class MemoryStore(private val provider: MemoryDataProvider, private val now: () 
      * out alike: the one the user wrote, if only one of them is, so that what the user wrote stays theirs to change;
      * otherwise the one whose identifier sorts first. The other is passed over if it is the one arriving, and
      * forgotten as a deletion sync hears of if it is the one held.
+     *
+     * Before the memories have been read nothing is written, and the memory fails to be kept as one that could not be
+     * written does, so that sync asks for it again.
      */
     internal suspend fun applyRemote(memory: Memory) {
+        if (!isLoaded) throw IOException("The memories have not been read")
         val existing = state.value.firstOrNull { it.syncId == memory.syncId }
         val twin = if (existing == null) state.value.firstOrNull { ledger.isSameFact(it.text, memory.text) } else null
         if (twin != null && keeps(twin, memory)) return
@@ -103,16 +136,7 @@ class MemoryStore(private val provider: MemoryDataProvider, private val now: () 
      * Takes the list as it now is and writes it, undoing the change if it cannot be written. The list changes before
      * the write is waited for, so that a memory saved on this device meanwhile is added to it, not lost.
      */
-    private suspend fun keep(after: List<Memory>) {
-        val before = state.value
-        state.value = after
-        try {
-            provider.save(after)
-        } catch (failure: IOException) {
-            state.value = before
-            throw failure
-        }
-    }
+    private suspend fun keep(after: List<Memory>) = writer.keep(after)
 
     // Sync stamps
 

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
@@ -32,8 +33,13 @@ import androidx.compose.ui.unit.dp
 import app.hearth.R
 import app.hearth.designsystem.HearthTheme
 import app.hearth.domain.CanvasReference
+import app.hearth.domain.ChatCompactor
+import app.hearth.domain.ChatModel
+import app.hearth.domain.Message
+import app.hearth.domain.MessageId
 import app.hearth.domain.MessageRole
 import app.hearth.integrations.PictureLibrary
+import app.hearth.shared.customProviderName
 
 /** The last thing in the list, with nothing to show: somewhere to scroll to that is always past the reply. */
 private val EndAnchorHeight = 1.dp
@@ -50,14 +56,63 @@ internal fun MessageList(
     presenter: ChatPresenter,
     canSpeak: Boolean,
     pictures: PictureLibrary,
+    /** The models another may be chosen from to answer the last message again. */
+    models: List<ChatModel> = emptyList(),
     topPadding: Dp = 0.dp,
     bottomPadding: Dp = 0.dp,
 ) {
     val messages = viewModel.conversation.messages
+    val customProvider = customProviderName(presenter.cloudProviders)
+    // The message a long chat is now sent from, above which the chat says that what came before is summarised.
+    val checkpointId = remember(messages) { ChatCompactor.checkpointId(messages) }
     val listState = rememberLazyListState()
-    val focusManager = LocalFocusManager.current
     // The list follows the reply as it grows, unless the reader has scrolled away to read something above.
     val following = remember(viewModel.conversation.id) { ListFollowing() }
+    FollowReply(viewModel, listState, following)
+    // The message just scrolled to, from the list of bookmarks or a search, marked for a moment so that it is found at a glance.
+    val highlightedId = messageJump(viewModel, presenter, listState, following)
+    // On a wide window the messages are held to a readable width in the middle; the list itself stays the full width,
+    // so that it scrolls from anywhere on it.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val margin = maxOf(HearthTheme.spacing.xxxl, (maxWidth - HearthTheme.sizes.readableMaxWidth) / 2 + HearthTheme.spacing.xxxl)
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            // Clear of the header floating over its head and of the composer floating over its foot, once scrolled to
+            // either end; the list itself runs on beneath both.
+            contentPadding = PaddingValues(
+                start = margin,
+                top = topPadding + HearthTheme.spacing.xl,
+                end = margin,
+                bottom = bottomPadding + HearthTheme.spacing.xl,
+            ),
+            // A conversation shorter than the screen begins at the top, beneath the header, and grows downwards.
+            verticalArrangement = Arrangement.spacedBy(HearthTheme.spacing.gapS, Alignment.Top),
+        ) {
+            items(messages, key = { it.id.raw }) { message ->
+                if (message.id == checkpointId) SummaryNoticeLine(Modifier.padding(bottom = HearthTheme.spacing.gapS))
+                MessageSection(
+                    viewModel.configuration(message, canSpeak, models, customProvider),
+                    presenter.actions(message.id),
+                    pictures = pictures,
+                    modifier = Modifier.jumpHighlight(message.id == highlightedId),
+                )
+            }
+            item(key = "followUps") { FollowUps(viewModel.followUps, presenter::followUpAction) }
+            item(key = "end") { Spacer(Modifier.height(EndAnchorHeight)) }
+        }
+    }
+    viewModel.comparedMessage?.let { CompareSheet(it, presenter::useComparedVersionAction, presenter::dismissCompareAction) }
+    if (viewModel.isBookmarksPresented) {
+        BookmarksSheet(viewModel.bookmarks, presenter::showBookmarkAction, presenter::toggleBookmarkAction, presenter::dismissBookmarksAction)
+    }
+}
+
+/** Keeps the list at the end of the reply as it grows, unless the reader has scrolled away to read something above. */
+@Composable
+private fun FollowReply(viewModel: ChatViewModel, listState: LazyListState, following: ListFollowing) {
+    val messages = viewModel.conversation.messages
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(listState.isScrollInProgress, following) {
         if (listState.isScrollInProgress) focusManager.clearFocus()
         following.scrollStateChanged(listState.isScrollInProgress, listState.canScrollForward)
@@ -78,57 +133,44 @@ internal fun MessageList(
             if (hasGrown && following.isFollowing) listState.scrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
         }
     }
-    // On a wide window the messages are held to a readable width in the middle; the list itself stays the full width,
-    // so that it scrolls from anywhere on it.
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val margin = maxOf(HearthTheme.spacing.xxxl, (maxWidth - HearthTheme.sizes.readableMaxWidth) / 2 + HearthTheme.spacing.xxxl)
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            // Clear of the header floating over its head and of the composer floating over its foot, once scrolled to
-            // either end; the list itself runs on beneath both.
-            contentPadding = PaddingValues(
-                start = margin,
-                top = topPadding + HearthTheme.spacing.xl,
-                end = margin,
-                bottom = bottomPadding + HearthTheme.spacing.xl,
-            ),
-            // A conversation shorter than the screen begins at the top, beneath the header, and grows downwards.
-            verticalArrangement = Arrangement.spacedBy(HearthTheme.spacing.gapS, Alignment.Top),
-        ) {
-            items(messages, key = { it.id.raw }) { message ->
-                val isLast = message.id == messages.last().id
-                val isReplying = isLast && viewModel.isStreaming && message.role == MessageRole.ASSISTANT
-                MessageSection(
-                    MessageViewConfiguration(
-                        message = message,
-                        isStreaming = isReplying,
-                        searchingFor = if (isReplying) viewModel.searchingFor else null,
-                        pictureWork = if (isReplying) viewModel.pictureWork else null,
-                        pictureJobsAhead = if (isReplying) viewModel.pictureJobsAhead else null,
-                        researchStep = if (isReplying) viewModel.researchStep else null,
-                        hasSearchFailed = isLast && viewModel.hasSearchFailed,
-                        memoryNotice = if (isLast) viewModel.memoryNotice else null,
-                        canRetry = isLast && !viewModel.isStreaming,
-                        isSpeaking = viewModel.speakingMessageId == message.id,
-                        canSpeak = canSpeak,
-                        canEdit = !viewModel.isStreaming,
-                    ),
-                    actions = MessageActions(
-                        onRetry = presenter::regenerateAction,
-                        onSpeak = { presenter.speakAction(message.id) },
-                        onEdit = { presenter.editAction(message.id) },
-                        onVersion = { index -> presenter.selectVersionAction(index, message.id) },
-                        onCanvas = { index -> presenter.canvasAction(CanvasReference(message.id, index)) },
-                    ),
-                    pictures = pictures,
-                )
-            }
-            item(key = "followUps") { FollowUps(viewModel.followUps, presenter::followUpAction) }
-            item(key = "end") { Spacer(Modifier.height(EndAnchorHeight)) }
-        }
-    }
 }
+
+/** How one message is drawn: what of the reply in progress, and which of its controls, belong to it. */
+private fun ChatViewModel.configuration(message: Message, canSpeak: Boolean, models: List<ChatModel>, custom: String?): MessageViewConfiguration {
+    val isLast = message.id == conversation.messages.last().id
+    val isReplying = isLast && isStreaming && message.role == MessageRole.ASSISTANT
+    return MessageViewConfiguration(
+        message = message,
+        isStreaming = isReplying,
+        searchingFor = if (isReplying) searchingFor else null,
+        pictureWork = if (isReplying) pictureWork else null,
+        pictureJobsAhead = if (isReplying) pictureJobsAhead else null,
+        researchStep = if (isReplying) researchStep else null,
+        hasSearchFailed = isLast && hasSearchFailed,
+        memoryNotice = if (isLast) shownMemoryNotice else null,
+        canRetry = isLast && !isStreaming,
+        isSpeaking = speakingMessageId == message.id,
+        canSpeak = canSpeak,
+        canEdit = !isStreaming,
+        threadVersion = versionPlace(message.id),
+        canSwitchThreadVersion = canSwitchVersion,
+        anotherModel = if (canAskAnotherModel(message, models.isNotEmpty())) AnotherModelViewConfiguration(models, selectedModel?.id, custom) else null,
+        canCompare = canCompare(message),
+    )
+}
+
+/** What one message's controls do. */
+private fun ChatPresenter.actions(id: MessageId) = MessageActions(
+    onRetry = ::regenerateAction,
+    onSpeak = { speakAction(id) },
+    onEdit = { editAction(id) },
+    onVersion = { index -> selectVersionAction(index, id) },
+    onCanvas = { index -> canvasAction(CanvasReference(id, index)) },
+    onThreadVersion = { offset -> switchVersionAction(id, offset) },
+    onAskModel = ::askAnotherModelAction,
+    onCompare = { compareAction(id) },
+    onBookmark = { toggleBookmarkAction(id) },
+)
 
 /** Questions the model suggests asking next. Tapping one sends it. */
 @Composable

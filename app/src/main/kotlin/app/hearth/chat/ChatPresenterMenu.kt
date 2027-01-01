@@ -57,7 +57,6 @@ internal fun chatProject(open: Conversation, saved: List<Conversation>, projects
 internal val ChatPresenter.chatProject: Project?
     get() = chatProject(state.value.conversation, conversations.value, projects.value)
 
-/** Asks which project the open chat should go in. */
 /**
  * Asks for a scheduled task that asks what is written in the composer. The draft stays as it is: the task is made
  * elsewhere, and the message may still be sent.
@@ -67,7 +66,11 @@ fun ChatPresenter.scheduleTaskAction() = delegate?.chatPresenterDidRequestTask(s
 /** Asks for a new project, from the plus menu. */
 fun ChatPresenter.newProjectAction() = delegate?.chatPresenterDidRequestNewProject() ?: Unit
 
+/** Asks which project the open chat should go in. */
 fun ChatPresenter.projectAction() = delegate?.chatPresenterDidRequestProject(state.value.conversation.id) ?: Unit
+
+/** Asks for the sheet that adds and removes the open chat's tags. */
+fun ChatPresenter.tagsAction() = onTagsRequested(state.value.conversation.id)
 
 /**
  * Keeps the open copy in step when the chat was filed elsewhere: by the picker or by a new project made for it.
@@ -88,6 +91,7 @@ fun ChatPresenter.deleteChatAction() {
         // The reply is written down as it stops, so it must have stopped before the chat is hidden or deleted.
         stopAndWait()
         namingJob?.cancelAndJoin()
+        settleSummaries()
         if (dependencies.conversationStore.conversation(id) != null) {
             dependencies.undo.hold(
                 UndoTarget.Chat(id),

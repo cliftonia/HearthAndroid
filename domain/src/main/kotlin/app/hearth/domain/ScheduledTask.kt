@@ -68,7 +68,8 @@ data class TaskTime(val hour: Int, val minute: Int) {
         /** A time read from `HH:MM` (one or two digits for the hour); `null` if it is not one. */
         fun parse(text: String): TaskTime? {
             val parts = text.trim().split(':')
-            if (parts.size != 2 || parts.any { part -> part.isEmpty() || part.length > 2 || part.any { it !in '0'..'9' } }) return null
+            fun isNumber(part: String) = part.length in 1..2 && part.all { it in '0'..'9' }
+            if (parts.size != 2 || !parts.all(::isNumber)) return null
             val hour = parts[0].toInt()
             val minute = parts[1].toInt()
             return if (hour in 0..23 && minute in 0..59) TaskTime(hour, minute) else null
@@ -166,8 +167,13 @@ object TaskModels {
     /** What the editor offers, in order: [AUTOMATIC] first, then the cloud models among those offered. */
     fun choices(models: List<ChatModel>): List<String> = listOf(AUTOMATIC) + cloud(models).map { it.id.raw }
 
-    /** Whether a model's name marks it as a cloud model: it ends in `:cloud` or `-cloud`, in any case. */
-    fun isCloud(name: String): Boolean = name.lowercase(Locale.ROOT).let { it.endsWith(":cloud") || it.endsWith("-cloud") }
+    /**
+     * Whether a model's name marks it as a cloud model of the chat server: it ends in `:cloud` or `-cloud`, in any
+     * case. A cloud provider's model is never one, whatever it ends in: the hub has no key for it.
+     */
+    fun isCloud(name: String): Boolean =
+        ModelAddress.of(ModelId(name)).source == ModelAddress.Source.Server &&
+            name.lowercase(Locale.ROOT).let { it.endsWith(":cloud") || it.endsWith("-cloud") }
 
     /** The cloud models among those offered, in their order. */
     fun cloud(models: List<ChatModel>): List<ChatModel> = models.filter { isCloud(it.id.raw) }

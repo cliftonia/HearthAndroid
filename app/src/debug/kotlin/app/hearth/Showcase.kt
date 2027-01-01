@@ -194,7 +194,12 @@ private fun sampleChats(now: Long, garden: Project, briefing: ScheduledTask): Li
         reply(BEDS, now - 4 * DAY, thinkingSeconds = 5),
         project = garden,
     ),
-    chat("Heat pumps in cold climates", now - DAY, user(RESEARCH_QUESTION, now - DAY), reply(RESEARCH, now - DAY, thinkingSeconds = 41, sources = RESEARCH_SOURCES, isResearch = true)),
+    chat(
+        "Heat pumps in cold climates",
+        now - DAY,
+        user(RESEARCH_QUESTION, now - DAY),
+        reply(RESEARCH, now - DAY, thinkingSeconds = 41, sources = RESEARCH_SOURCES, isResearch = true),
+    ),
     chat(
         "Morning briefing",
         now - 3 * HOUR,
@@ -202,7 +207,12 @@ private fun sampleChats(now: Long, garden: Project, briefing: ScheduledTask): Li
         reply(BRIEFING, now - 3 * HOUR, sources = BRIEFING_SOURCES),
         taskId = briefing.id.raw,
     ),
-    chat("A Pomodoro timer page", now - 40 * MINUTE, user("Make me a small Pomodoro timer as a web page.", now - 40 * MINUTE), reply(POMODORO, now - 40 * MINUTE, thinkingSeconds = 6)),
+    chat(
+        "A Pomodoro timer page",
+        now - 40 * MINUTE,
+        user("Make me a small Pomodoro timer as a web page.", now - 40 * MINUTE),
+        reply(POMODORO, now - 40 * MINUTE, thinkingSeconds = 6),
+    ),
     chat("Retrying with backoff in Kotlin", now - 5 * MINUTE, user(RETRY_QUESTION, now - 5 * MINUTE), reply(RETRY, now - 5 * MINUTE, thinkingSeconds = 4)),
 )
 
@@ -283,7 +293,8 @@ private const val RESEARCH = """**Yes, modern cold-climate heat pumps keep heati
 
 ## What makes the difference
 
-Sizing for the coldest days, good insulation and a defrost cycle that suits the climate matter more than the brand [3][5]. Backup heat is still common where nights fall below −25 °C [6]."""
+Sizing for the coldest days, good insulation and a defrost cycle that suits the climate matter more than the brand [3][5]. """ +
+    """Backup heat is still common where nights fall below −25 °C [6]."""
 
 private val RESEARCH_SOURCES = listOf(
     SearchSource("Cold-climate air source heat pumps: performance overview", "https://example.org/heat-pumps/cold-climate", ""),
@@ -314,7 +325,8 @@ private const val SOURDOUGH = """For bread ready by **9 am Saturday**:
 
 private const val TCP = """**TCP** is like a phone call: the two sides connect first, everything arrives in order, and anything lost is sent again. Web pages and email use it.
 
-**UDP** is like posting postcards: each one goes on its own, quickly, with no promise it arrives or in what order. Video calls and games use it, because a late packet is worse than a lost one."""
+**UDP** is like posting postcards: each one goes on its own, quickly, with no promise it arrives or in what order. Video calls and games use it, """ +
+    """because a late packet is worse than a lost one."""
 
 private const val BEDS = """For two raised beds in a cool spring:
 

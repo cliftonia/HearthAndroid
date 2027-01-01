@@ -4,9 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,10 +16,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.hearth.R
-import app.hearth.designsystem.HapticKind
-import app.hearth.designsystem.Haptics
 import app.hearth.designsystem.HearthCard
 import app.hearth.designsystem.HearthTheme
+import app.hearth.shared.ConfirmDeletionDialog
 
 /**
  * Last on the list of settings. There are no accounts to delete, so what is offered is to erase what the device
@@ -47,18 +44,12 @@ internal fun EraseSection(presenter: SettingsPresenter) {
     }
     if (error == ProfileErrorKind.ERASE_FAILED) ProblemLine(stringResource(R.string.profile_erase_all_failed))
     if (isConfirming) {
-        AlertDialog(
-            onDismissRequest = { isConfirming = false },
-            title = { Text(stringResource(R.string.profile_erase_all_question)) },
-            text = { Text(stringResource(R.string.profile_erase_all_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    isConfirming = false
-                    Haptics.play(HapticKind.WARNING)
-                    presenter.eraseAction()
-                }) { Text(stringResource(R.string.profile_erase_all_confirm), color = colors.danger) }
-            },
-            dismissButton = { TextButton(onClick = { isConfirming = false }) { Text(stringResource(R.string.settings_cancel)) } },
+        ConfirmDeletionDialog(
+            title = stringResource(R.string.profile_erase_all_question),
+            message = stringResource(R.string.profile_erase_all_message),
+            confirmLabel = stringResource(R.string.profile_erase_all_confirm),
+            onDismiss = { isConfirming = false },
+            onConfirm = presenter::eraseAction,
         )
     }
 }

@@ -25,7 +25,7 @@ class MathTransformer {
         text = replacing(SPACING, text) { " " }
         text = replacing(SUPERSCRIPT, text) { script(it[1].ifEmpty { it[2] }, SUPERSCRIPTS, "^") }
         text = replacing(SUBSCRIPT, text) { script(it[1].ifEmpty { it[2] }, SUBSCRIPTS, "_") }
-        return text.replace("{", "").replace("}", "").split(TextPatterns.WHITESPACE).filter { it.isNotEmpty() }.joinToString(" ")
+        return text.replace("{", "").replace("}", "").collapsingWhitespace
     }
 
     /** Replaces every match of the pattern with what the closure makes of its groups; group 0 is the whole match. */

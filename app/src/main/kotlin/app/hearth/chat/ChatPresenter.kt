@@ -5,6 +5,7 @@ import app.hearth.designsystem.HapticKind
 import app.hearth.designsystem.Haptics
 import app.hearth.domain.CanvasReference
 import app.hearth.domain.ChatError
+import app.hearth.domain.ChatFileInteractor
 import app.hearth.domain.ChatInteractor
 import app.hearth.domain.ChatModel
 import app.hearth.domain.CloudUsageStore
@@ -19,30 +20,24 @@ import app.hearth.domain.MessageId
 import app.hearth.domain.MessageRole
 import app.hearth.domain.ModelStore
 import app.hearth.domain.NotificationProvider
+import app.hearth.domain.PersonaStore
 import app.hearth.domain.ProjectId
 import app.hearth.domain.ProjectStore
+import app.hearth.domain.PromptStore
 import app.hearth.domain.ReplyStyle
 import app.hearth.domain.ResearchInteractor
-import app.hearth.domain.ServerSettings
 import app.hearth.domain.SettingsStore
 import app.hearth.domain.SpeechInteractor
-import app.hearth.domain.ThinkingLevel
-import app.hearth.domain.showingVersion
-import app.hearth.shared.ErrorKind
 import app.hearth.shared.ErrorViewConfiguration
 import app.hearth.shared.UndoPresenter
-import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** What the chat asks of the coordinator: the screens it cannot open itself. */
 interface ChatPresenterDelegate {
@@ -66,7 +61,9 @@ interface ChatPresenterDelegate {
 /**
  * Runs the conversation on screen: sends messages, streams replies into the view model and saves what arrives.
  *
- * The actions for attachments, editing, dictation, pictures, research, reading aloud, notifications, the canvas, the cloud plan's usage and the chat's menu, and the
+ * The actions for attachments, saved prompts, the model, effort and persona chosen, editing, the versions an edit
+ * leaves behind, asking another model and comparing its answer, bookmarks, summarising a long chat,
+ * dictation, pictures, research, reading aloud, notifications, the canvas, the cloud plan's usage and the chat's menu, and the
  * making of a reply itself, are extensions in the files beside this one, which is why some of its state is `internal` and not `private`.
  */
 class ChatPresenter(
@@ -76,11 +73,15 @@ class ChatPresenter(
     internal val now: () -> Long = System::currentTimeMillis,
 ) {
     /** What the chat is run with. */
+    // Everything the chat is given is named here, on purpose: a holder split to pass a count would only hide what it needs.
+    @Suppress("LongParameterList")
     class Dependencies(
         val chat: ChatInteractor,
         val speech: SpeechInteractor,
         val image: ImageInteractor,
         val research: ResearchInteractor,
+        /** Makes the chat's file, when it is shared as a PDF or a web page. */
+        val chatFiles: ChatFileInteractor,
         val dictation: DictationProvider,
         val notifications: NotificationProvider,
         val pictureWords: PictureWords,
@@ -91,6 +92,9 @@ class ChatPresenter(
         val modelStore: ModelStore,
         val conversationStore: ConversationStore,
         val memoryStore: MemoryStore,
+        /** The saved prompts the composer offers, and the personas a new chat can be given. */
+        val promptStore: PromptStore,
+        val personaStore: PersonaStore,
         val projectStore: ProjectStore,
         /** How much of the cloud plan is used, for the ring in the bar. */
         val cloudUsageStore: CloudUsageStore,
@@ -102,11 +106,19 @@ class ChatPresenter(
         val haptic: (HapticKind) -> Unit = Haptics::play,
         /** Holds a deleted chat back while the delete can be undone. */
         val undo: UndoPresenter = UndoPresenter(),
+        /** The text on the clipboard, read only for a saved prompt that asks for it. */
+        val readClipboard: () -> String = { "" },
     )
 
     internal val state = MutableStateFlow(ChatViewModel())
     val viewModel: StateFlow<ChatViewModel> = state.asStateFlow()
     var delegate: ChatPresenterDelegate? = null
+
+    /** Opens the sheet that adds and removes the given chat's tags. Set by the coordinator. */
+    var onTagsRequested: (ConversationId) -> Unit = {}
+
+    /** Told once a turn is over and what arrived of its reply is saved, for what waits on a chat having changed. */
+    var onTurnEnded: () -> Unit = {}
 
     /** The dictation under way, if any. */
     internal var dictationJob: Job? = null
@@ -115,7 +127,8 @@ class ChatPresenter(
     internal var speakJob: Job? = null
 
     /** The message being sent and answered, with the naming and suggestions that follow the answer. */
-    private var turnJob: Job? = null
+    internal var turnJob: Job? = null
+        private set
 
     /**
      * How many conversations have been put on screen. A turn notes the count as it begins; if the count has moved on
@@ -123,11 +136,23 @@ class ChatPresenter(
      */
     internal var visit = 0
 
+    /** The bookmarks of each chat left while a reply to it was being written, by the [visit] it was left at, for its turn to save. */
+    internal val leftBookmarks = mutableMapOf<Int, Map<MessageId, Long?>>()
+
     /** Conversations deleted while open. A turn of theirs that winds up afterwards must not write them back. */
     internal val deleted = mutableSetOf<ConversationId>()
 
     /** The naming of a chat begun by voice, which runs on after its turn and is settled before the chat is deleted. */
     internal var namingJob: Job? = null
+
+    /** The chats being learned from at this moment, each with the work that does it. */
+    internal val learnJobs = mutableMapOf<ConversationId, Job>()
+
+    /** The chats whose older turns are being summarised at this moment, each with the work that does it. */
+    internal val summaryJobs = mutableMapOf<ConversationId, Job>()
+
+    /** The making of the open chat's file to share, if one was asked for. It is given up when another chat is opened. */
+    internal var chatFileJob: Job? = null
 
     /** The failure of the last asking for the models, if it failed: while the banner shows it, retry asks for them again. */
     private var modelRefreshError: ErrorViewConfiguration? = null
@@ -161,7 +186,10 @@ class ChatPresenter(
 
     fun draftAction(text: String) = state.update { it.copy(draft = text) }
 
-    /** Sends what is in the composer, with its attachments. Sending an edited message drops what it replaces first. */
+    /**
+     * Sends what is in the composer, with its attachments. Sending an edited message first sets what it replaces
+     * aside, as another version of the chat that can be stepped back to.
+     */
     fun sendAction() {
         val current = state.value
         if (!current.canSend || current.isStreaming) return
@@ -171,9 +199,11 @@ class ChatPresenter(
             images = current.pendingImages,
             documents = current.pendingDocuments,
             createdAt = now(),
+            // An edited message that was the checkpoint hands its summary on: what came before it has not changed.
+            contextSummary = current.conversation.messages.firstOrNull { it.id == current.editingMessageId }?.contextSummary,
         )
         stopDictation()
-        discardEditedMessages()
+        setAsideEditedMessages()
         state.update { it.copy(draft = "", pendingImages = emptyList(), pendingDocuments = emptyList()) }
         turnJob = scope.launch {
             when {
@@ -234,8 +264,12 @@ class ChatPresenter(
         }
     }
 
-    /** Asks for another reply to the same message. The last reply is kept behind the new one as an earlier version. */
-    fun regenerateAction() {
+    /**
+     * Asks for another reply to the same message. The last reply is kept behind the new one as an earlier version.
+     *
+     * @param other The model to ask in place of the chat's own, for this one attempt; `null` asks the chat's own.
+     */
+    fun regenerateAction(other: ChatModel? = null) {
         val current = state.value
         if (current.isStreaming) return
         val previous = current.conversation.messages.lastOrNull()?.takeIf { it.role == MessageRole.ASSISTANT }
@@ -244,34 +278,21 @@ class ChatPresenter(
         // A picture is asked for again from the picture server, not from the chat model.
         if (previous?.isPicture == true || (previous == null && current.isPictureMode)) {
             state.update { it.copy(conversation = it.conversation.copy(messages = messages.dropLast(1))) }
-            turnJob = scope.launch {
-                try {
-                    submitPicture(asked)
-                } finally {
-                    // Reached as well when the attempt is stopped, which is when a cancelled coroutine can write nothing.
-                    withContext(NonCancellable) { restorePicture(previous, asked) }
-                }
-            }
+            // The picture is put back by the attempt itself if it fails or is stopped.
+            turnJob = scope.launch { submitPicture(asked, previous) }
             return
         }
-        val model = current.selectedModel ?: return
+        val model = other ?: current.selectedModel ?: return
         // A report is researched again, not answered from what the model already knows.
         val isResearch = previous?.isResearch == true || (previous == null && isResearchChosen)
         state.update { it.copy(conversation = it.conversation.copy(messages = messages)) }
         turnJob = scope.launch {
             if (isResearch) research(model, previous) else reply(model, ReplyStyle.CHAT, previous)
-            suggestFollowUps(model)
+            // What follows a reply is asked of the chat's own model, whichever model wrote this attempt.
+            val own = state.value.selectedModel ?: model
+            if (!isResearch) summariseIfLong(own)
+            suggestFollowUps(own)
         }
-    }
-
-    /** Shows another version of a reply that was asked for more than once. */
-    fun selectVersionAction(index: Int, id: MessageId) {
-        val current = state.value
-        val message = current.conversation.messages.firstOrNull { it.id == id }
-        if (current.isStreaming || message == null) return
-        stopSpeaking()
-        state.update { it.copy(followUps = emptyList(), conversation = it.conversation.replacing(message.showingVersion(index))) }
-        scope.launch { save(state.value.conversation) }
     }
 
     /**
@@ -279,20 +300,32 @@ class ChatPresenter(
      *
      * [projectId] is the project the new chat belongs to; `null` for an ordinary chat.
      */
-    fun newChatAction(projectId: ProjectId? = null) = show(Conversation(modelId = state.value.selectedModel?.id, projectId = projectId))
+    fun newChatAction(projectId: ProjectId? = null) {
+        show(Conversation(modelId = state.value.selectedModel?.id, projectId = projectId))
+        // A chat left with no model it could use does not leave the new one without: it takes the default.
+        selectAvailableModel()
+    }
 
-    /** Opens a saved conversation, and with it the model it was last held with if the server still has it. */
+    /**
+     * Opens a saved conversation, and with it the model it was last held with if that is still listed. If it is not,
+     * or the chat names none, as one brought in from elsewhere or synced may not, the chat is never left with a cloud
+     * provider's model it was not held with, which would send what was said in it somewhere new: only a model of the
+     * server's takes its place, and with none no model is chosen. A chat with nothing in it yet keeps the model chosen.
+     */
     fun selectConversationAction(id: ConversationId) {
         if (id == state.value.conversation.id) return
         val conversation = dependencies.conversationStore.conversation(id) ?: return
         show(conversation)
-        dependencies.modelStore.model(conversation.modelId)?.let { model -> state.update { it.copy(selectedModel = model) } }
+        if (conversation.modelId == null && conversation.messages.isEmpty()) return
+        val model = fallbackModel(conversation.modelId)
+        state.update { it.copy(selectedModel = model) }
     }
 
     /** A conversation deleted while it is open is replaced by a fresh one. */
     fun conversationDeleted(id: ConversationId) {
         // Noted for every deletion: a chat just left may still have a turn winding up.
         deleted += id
+        cancelLearning(id)
         if (id != state.value.conversation.id) return
         newChatAction()
     }
@@ -301,15 +334,6 @@ class ChatPresenter(
     fun conversationRenamed(id: ConversationId, title: String) = state.update {
         if (it.conversation.id == id) it.copy(conversation = it.conversation.copy(title = title)) else it
     }
-
-    /** Chooses the model for this and later chats. */
-    fun selectModelAction(model: ChatModel) {
-        state.update { it.copy(selectedModel = model) }
-        updateSettings { it.copy(defaultModelId = model.id) }
-    }
-
-    /** Sets how hard a model that reasons should think, for this and later chats. */
-    fun thinkingLevelAction(level: ThinkingLevel) = updateSettings { it.copy(thinkingLevel = level) }
 
     /** Has every message searched for, or stops that. Only a model that cannot ask for a search itself is given the switch. */
     fun toggleSearchAction() = state.update { it.copy(isSearchForced = !it.isSearchForced) }
@@ -324,20 +348,6 @@ class ChatPresenter(
 
     // Internals
 
-    /** Writes a change to the settings the composer can reach: the model, the thinking level, reading aloud. */
-    internal fun updateSettings(change: (ServerSettings) -> ServerSettings) {
-        val changed = change(dependencies.settingsStore.settings.value)
-        // Undispatched, so that the change is shown before this returns; only the write waits for the disk.
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            try {
-                dependencies.settingsStore.update(changed)
-            } catch (failure: IOException) {
-                Log.e(TAG, "Saving the settings failed: ${failure.javaClass.simpleName}")
-                state.update { it.copy(error = ErrorViewConfiguration(ErrorKind.SETTINGS_SAVE_FAILED)) }
-            }
-        }
-    }
-
     /**
      * Puts a conversation on screen, stopping whatever the one before was doing. A half-written draft stays with the
      * chat it was written in, and the chat shown gets back its own, if it had one. A message being edited is not a
@@ -345,12 +355,15 @@ class ChatPresenter(
      */
     private fun show(conversation: Conversation) {
         stopAction()
+        cancelChatFile()
+        if (state.value.isStreaming) leftBookmarks[visit] = state.value.conversation.messages.associate { it.id to it.bookmarkedAt }
         visit += 1
         // A chat put on screen is not a deleted one: its deletion was undone.
         deleted -= conversation.id
         stopDictation()
         val leaving = state.value
-        if (leaving.editingMessageId == null && leaving.draft.isNotEmpty()) drafts[leaving.conversation.id] = leaving.draft else drafts.remove(leaving.conversation.id)
+        val isWorthKeeping = leaving.editingMessageId == null && leaving.draft.isNotEmpty()
+        if (isWorthKeeping) drafts[leaving.conversation.id] = leaving.draft else drafts.remove(leaving.conversation.id)
         val draft = drafts.remove(conversation.id).orEmpty()
         state.update {
             it.copy(
@@ -366,16 +379,14 @@ class ChatPresenter(
                 isStreaming = false,
                 // Research is chosen for one chat at a time, so that another is never researched by accident.
                 isResearchMode = false,
+                chatThinkingLevel = null,
+                promptBlanks = null,
                 researchStep = null,
+                comparedMessageId = null,
+                isBookmarksPresented = false,
+                scrollRequestId = null,
             )
         }
-    }
-
-    /** Keeps the chosen model while the server still offers it, otherwise falls back to the default or the first. */
-    private fun selectAvailableModel() {
-        val models = dependencies.modelStore.models.value
-        val wanted = state.value.selectedModel?.id ?: dependencies.settingsStore.settings.value.defaultModelId
-        state.update { it.copy(selectedModel = models.firstOrNull { model -> model.id == wanted } ?: models.firstOrNull()) }
     }
 
     internal companion object {

@@ -11,6 +11,7 @@ import app.hearth.domain.ImageProgress
 import app.hearth.domain.ImageRequest
 import app.hearth.domain.ImageRequestPlanner
 import app.hearth.domain.Message
+import app.hearth.domain.MessageId
 import app.hearth.domain.MessageRole
 import app.hearth.domain.ServerSettings
 import app.hearth.domain.titleAfterSending
@@ -79,18 +80,11 @@ fun ChatPresenter.togglePictureModeAction() {
 fun ChatPresenter.selectPictureModelAction(model: ImageModelKind) = updateSettings { it.copy(imageModel = model) }
 
 /**
- * Puts back the picture that another attempt was to replace, if that attempt failed or was stopped and left nothing
- * in its place: the conversation then ends with the message that [asked] for it. Nothing is done when the new picture
- * came, or when another conversation has been opened, whose saved copy still holds the picture.
+ * Adds the user's message and answers it with a picture: a new one from its words, or its photo changed or enlarged.
+ * [previous] is the picture this one is another attempt at, whose bookmark it takes with it, and which is put back if
+ * the attempt fails or is stopped.
  */
-internal suspend fun ChatPresenter.restorePicture(previous: Message?, asked: Message) {
-    if (previous == null || state.value.conversation.messages.lastOrNull()?.id != asked.id) return
-    state.update { it.copy(conversation = it.conversation.copy(messages = it.conversation.messages + previous)) }
-    save(state.value.conversation)
-}
-
-/** Adds the user's message and answers it with a picture: a new one from its words, or its photo changed or enlarged. */
-internal suspend fun ChatPresenter.submitPicture(message: Message) {
+internal suspend fun ChatPresenter.submitPicture(message: Message, previous: Message? = null) {
     stopDictation()
     stopSpeaking()
     val conversation = state.value.conversation
@@ -103,7 +97,7 @@ internal suspend fun ChatPresenter.submitPicture(message: Message) {
         is ImageRequest.Edit -> PictureWorkKind.CHANGE
         is ImageRequest.Enlarge -> PictureWorkKind.ENLARGE
     }
-    val reply = Message(role = MessageRole.ASSISTANT, text = "", createdAt = now())
+    val reply = Message(role = MessageRole.ASSISTANT, text = "", createdAt = now(), bookmarkedAt = previous?.bookmarkedAt)
     // A chat that begins with a photo and no words is still given a name.
     val title = conversation.titleAfterSending(message.text.ifEmpty { dependencies.pictureWords.title })
     val asked = conversation.copy(title = title, messages = conversation.messages + message, updatedAt = now())
@@ -135,7 +129,7 @@ internal suspend fun ChatPresenter.submitPicture(message: Message) {
         state.update { it.copy(error = ErrorViewConfiguration.from(failure)) }
     } finally {
         withContext(NonCancellable) {
-            finishPicture(asked, reply, finished, visit)
+            finishPicture(asked, reply, finished, visit, previous)
             announceReplyFinished(reply.id)
         }
     }
@@ -153,27 +147,52 @@ private fun ChatPresenter.showPictureProgress(id: ConversationId, progress: Imag
 
 /**
  * Ends the making of a picture: the reply takes the picture, or is dropped if none came, and the conversation is saved.
+ * Where none came of another attempt at a picture, [previous], that picture is shown again in the reply's place, with
+ * the bookmark the reply was left with: it may have been taken away while the attempt was being made.
  *
  * [asked] is the conversation ending with the message that asked for the picture, and [visit] is the presenter's
  * count of conversations shown as the making began. [asked] is what is saved when another conversation has been
  * opened meanwhile, so that the message is not lost. When the same conversation has been left and opened again, it
  * was read back without the message, which is put back into it.
  */
-private suspend fun ChatPresenter.finishPicture(asked: Conversation, reply: Message, finished: Message?, visit: Int) {
-    if (state.value.conversation.id == asked.id && visit != this.visit) {
-        rejoin(asked, finished)
-        return
-    }
-    if (state.value.conversation.id != asked.id) {
-        // A message asked again is already in the saved copy, along with the picture it had, which is left there.
-        val message = asked.messages.lastOrNull()
-        val isAlreadySaved = dependencies.conversationStore.conversation(asked.id)?.messages.orEmpty().any { it.id == message?.id }
-        if (finished != null || !isAlreadySaved) saveLeft(asked.copy(messages = asked.messages + listOfNotNull(finished), updatedAt = now()))
+private suspend fun ChatPresenter.finishPicture(asked: Conversation, reply: Message, finished: Message?, visit: Int, previous: Message?) {
+    if (state.value.conversation.id != asked.id || visit != this.visit) {
+        // The chat was left, and its saved copy still holds the picture that was asked for again.
+        val marks = takeLeftBookmarks(visit, standIn = previous?.takeIf { finished == null }?.let { reply.id to it.id })
+        if (state.value.conversation.id == asked.id) rejoin(asked, finished, marks) else savePictureLeft(asked, finished, marks)
+        onTurnEnded()
         return
     }
     state.update { current ->
-        val messages = if (finished != null) current.conversation.replacing(finished).messages else current.conversation.messages.filter { it.id != reply.id }
-        current.copy(conversation = current.conversation.copy(messages = messages, updatedAt = now()), isStreaming = false, pictureWork = null, pictureJobsAhead = null)
+        val shown = current.conversation
+        val messages = if (finished != null) {
+            shown.replacingWritten(finished).messages
+        } else {
+            shown.messages.mapNotNull { if (it.id == reply.id) previous?.bookmarked(it.bookmarkedAt) else it }
+        }
+        current.copy(
+            conversation = current.conversation.copy(messages = messages, updatedAt = now()),
+            isStreaming = false,
+            pictureWork = null,
+            pictureJobsAhead = null,
+        )
     }
     save(state.value.conversation)
+    onTurnEnded()
+}
+
+/**
+ * Saves what came of a picture asked for in a chat that is no longer the open one, with the bookmarks, [marks], it had
+ * on screen as it was left. Where no picture came and the message that asked is already in the saved copy, as one
+ * asked again is, along with the picture it had, that copy is left as it is but for its bookmarks.
+ */
+private suspend fun ChatPresenter.savePictureLeft(asked: Conversation, finished: Message?, marks: Map<MessageId, Long?>) {
+    val message = asked.messages.lastOrNull()
+    val stored = dependencies.conversationStore.conversation(asked.id)
+    if (finished == null && stored != null && stored.messages.any { it.id == message?.id }) {
+        val marked = stored.bookmarkedAs(marks)
+        if (marked != stored) saveLeft(marked)
+        return
+    }
+    saveLeft(asked.copy(messages = asked.messages + listOfNotNull(finished), updatedAt = now()).bookmarkedAs(marks))
 }

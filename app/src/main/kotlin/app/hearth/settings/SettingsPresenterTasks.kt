@@ -61,7 +61,11 @@ data class TaskDraft(
      * would lose it. Space round the title or the question is not a difference, nor is a save that failed.
      */
     fun differsFrom(opened: TaskDraft): Boolean =
-        copy(title = title.trim(), prompt = prompt.trim(), hasFailed = false) != opened.copy(title = opened.title.trim(), prompt = opened.prompt.trim(), hasFailed = false)
+        copy(title = title.trim(), prompt = prompt.trim(), hasFailed = false) != opened.copy(
+            title = opened.title.trim(),
+            prompt = opened.prompt.trim(),
+            hasFailed = false,
+        )
 
     /** The schedule as drafted, in [zone]: a daily or weekly time is kept in it, and a one-off time is read in it. */
     fun schedule(zone: ZoneId): TaskSchedule = when (repeat) {

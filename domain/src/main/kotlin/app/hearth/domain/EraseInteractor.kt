@@ -15,6 +15,10 @@ class EraseInteractor(
      * deleted from the hub or from another device.
      */
     private val stopSync: suspend () -> Unit = {},
+    /** The cloud providers, whose keys and custom address go with the rest; `null` where there are none to forget. */
+    private val cloudProviders: CloudProviderStore? = null,
+    /** The index that chats are searched by meaning with; `null` where there is none to delete. */
+    private val meaningSearch: MeaningSearchStore? = null,
 ) {
     /** Everything that holds something of the user's. */
     class Stores(
@@ -24,12 +28,17 @@ class EraseInteractor(
         val profile: ProfileStore,
         val settings: SettingsStore,
         val tasks: TaskStore,
+        /** The saved prompts, which go with the rest. */
+        val prompts: PromptStore,
+        /** The personas, which go with the rest. Chats that used one go too, and their copies with them. */
+        val personas: PersonaStore,
     )
 
     /**
-     * Erases the chats, the projects, the memories, the scheduled tasks, the profile photo and the saved settings, server addresses
-     * included, each through the store that keeps it. This device only: sync is stopped and turned off first, and no
-     * deletion is sent anywhere.
+     * Erases the cloud providers' keys, the index of what the chats mean, the chats, the projects, the memories, the saved prompts,
+     * the personas, the scheduled tasks, the profile photo and the saved settings, server addresses included, each through the
+     * store that keeps it. This device only:
+     * sync is stopped and turned off first, and no deletion is sent anywhere.
      *
      * The settings go last: if anything before them cannot be erased the failure is passed on with the settings,
      * and whatever else is left, still in place to try again.
@@ -37,12 +46,19 @@ class EraseInteractor(
     suspend fun eraseAll() {
         removeNotifications()
         stopSync()
+        cloudProviders?.reset()
+        // Before the chats go, so that none of them is read again while the setting that is about to go still says to.
+        meaningSearch?.erase()
         stores.conversations.deleteAll()
         stores.projects.deleteAll()
         stores.memories.eraseAll()
+        stores.prompts.eraseAll()
+        stores.personas.eraseAll()
         stores.tasks.deleteAll()
         stores.profile.removePhoto()
         removeLeftovers()
         stores.settings.reset()
+        // Again, for whatever a reading that was ending as the chats went may have left behind.
+        meaningSearch?.erase()
     }
 }

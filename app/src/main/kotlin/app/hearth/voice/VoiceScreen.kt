@@ -88,94 +88,113 @@ fun VoiceScreen(presenter: VoicePresenter, camera: DeviceCamera, cameraLeave: Ca
     val viewModel by presenter.viewModel.collectAsStateWithLifecycle()
     // Each turn of the conversation is felt: listening, thinking, speaking.
     HapticEffect(HapticKind.LIGHT, viewModel.state)
-    val colors = HearthTheme.colors
     CameraLifetime(presenter, cameraLeave)
     val requestMicrophone = rememberMicrophoneRequest()
     LaunchedEffect(Unit) { presenter.startAction(requestMicrophone()) }
-    val canInterrupt = viewModel.state == VoiceStateKind.THINKING || viewModel.state == VoiceStateKind.SPEAKING
-    val title = stringResource(
-        when (viewModel.state) {
-            VoiceStateKind.LISTENING -> R.string.voice_listening
-            VoiceStateKind.THINKING -> R.string.voice_thinking
-            VoiceStateKind.SPEAKING -> R.string.voice_speaking
-            VoiceStateKind.MUTED -> R.string.voice_muted
-            VoiceStateKind.UNAVAILABLE -> R.string.voice_unavailable
-        },
-    )
-    val caption = when (viewModel.failure) {
-        VoiceFailureKind.PERMISSION_DENIED -> stringResource(R.string.voice_permission_denied)
-        VoiceFailureKind.DICTATION_UNAVAILABLE -> stringResource(R.string.error_dictation_unavailable)
-        VoiceFailureKind.SPEECH_FAILED -> stringResource(R.string.error_speech_failed)
-        VoiceFailureKind.REPLY_FAILED -> stringResource(R.string.voice_reply_failed)
-        null -> viewModel.caption.ifEmpty {
-            when (viewModel.state) {
-                VoiceStateKind.LISTENING -> stringResource(R.string.voice_hint)
-                VoiceStateKind.MUTED -> stringResource(R.string.voice_muted_hint)
-                VoiceStateKind.THINKING, VoiceStateKind.SPEAKING, VoiceStateKind.UNAVAILABLE -> ""
-            }
-        }
-    }
-    val showsCamera = viewModel.camera.isPreviewShown
-    val emberScale by animateFloatAsState(if (showsCamera) VoiceCameraLayout.EMBER_SCALE else 1f, label = "emberScale")
     Column(modifier.fillMaxSize().padding(HearthTheme.spacing.screen), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             listOf(viewModel.modelName, viewModel.voiceName).filter { it.isNotEmpty() }.joinToString(" · "),
-            color = colors.mute,
+            color = HearthTheme.colors.mute,
             style = HearthTheme.type.footnote,
         )
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            // On a phone held on its side there is no room to stack them, so the card stands beside the ember.
-            val isSideBySide = showsCamera && VoiceCameraLayout.isSideBySide(maxWidth.value, maxHeight.value)
-            val card = if (isSideBySide) {
-                VoiceCameraLayout.sideCardSize(maxWidth.value - HearthTheme.spacing.gapXl.value, maxHeight.value)
-            } else {
-                VoiceCameraLayout.cardSize(maxWidth.value, maxHeight.value)
-            }
-            val cardSize = Modifier.size(card.width.dp, card.height.dp)
-            Row(
-                Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(HearthTheme.spacing.gapXl, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (isSideBySide) VoiceCameraCard(viewModel, presenter, camera, cardSize)
-                Column(
-                    Modifier.weight(1f, fill = !isSideBySide),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (showsCamera) HearthTheme.spacing.xxxl else HearthTheme.spacing.gapXl, Alignment.CenterVertically),
-                ) {
-                    AnimatedVisibility(showsCamera && !isSideBySide) { VoiceCameraCard(viewModel, presenter, camera, cardSize) }
-                    val interruptLabel = stringResource(R.string.voice_interrupt)
-                    Box(
-                        Modifier
-                            .size(EmberTouchSize * emberScale)
-                            .clip(HearthTheme.shapes.circle)
-                            // A button, named for what it does, only while there is something to interrupt; otherwise
-                            // it only decorates and a screen reader passes it by.
-                            .then(
-                                if (canInterrupt) {
-                                    Modifier
-                                        .clickable(onClickLabel = interruptLabel, role = Role.Button, onClick = presenter::interruptAction)
-                                        .semantics { contentDescription = interruptLabel }
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) { Ember(viewModel.state, Modifier.requiredSize(EmberHaloSize).scale(emberScale)) }
-                    Text(title, style = HearthTheme.type.display, color = colors.ink, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                    Text(
-                        caption,
-                        color = colors.mute,
-                        style = HearthTheme.type.lead,
-                        textAlign = TextAlign.Center,
-                        maxLines = if (showsCamera) VoiceCameraLayout.CAPTION_MAXIMUM_LINES else CAPTION_MAXIMUM_LINES,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
+        VoiceStage(viewModel, presenter, camera, Modifier.weight(1f).fillMaxWidth())
         VoiceControls(viewModel, presenter)
     }
+}
+
+/** What the conversation is doing, in a word or two. */
+private fun VoiceStateKind.title(): Int = when (this) {
+    VoiceStateKind.LISTENING -> R.string.voice_listening
+    VoiceStateKind.THINKING -> R.string.voice_thinking
+    VoiceStateKind.SPEAKING -> R.string.voice_speaking
+    VoiceStateKind.MUTED -> R.string.voice_muted
+    VoiceStateKind.UNAVAILABLE -> R.string.voice_unavailable
+}
+
+/** What stands under the title: what went wrong, else what is being said, else a hint of what to do. */
+@Composable
+private fun captionWords(viewModel: VoiceViewModel): String = when (viewModel.failure) {
+    VoiceFailureKind.PERMISSION_DENIED -> stringResource(R.string.voice_permission_denied)
+    VoiceFailureKind.DICTATION_UNAVAILABLE -> stringResource(R.string.error_dictation_unavailable)
+    VoiceFailureKind.SPEECH_FAILED -> stringResource(R.string.error_speech_failed)
+    VoiceFailureKind.REPLY_FAILED -> stringResource(R.string.voice_reply_failed)
+    null -> viewModel.caption.ifEmpty {
+        when (viewModel.state) {
+            VoiceStateKind.LISTENING -> stringResource(R.string.voice_hint)
+            VoiceStateKind.MUTED -> stringResource(R.string.voice_muted_hint)
+            VoiceStateKind.THINKING, VoiceStateKind.SPEAKING, VoiceStateKind.UNAVAILABLE -> ""
+        }
+    }
+}
+
+/** The middle of the screen: the ember with its title and caption, and the camera's picture above or beside them. */
+@Composable
+private fun VoiceStage(viewModel: VoiceViewModel, presenter: VoicePresenter, camera: DeviceCamera, modifier: Modifier) {
+    val colors = HearthTheme.colors
+    val showsCamera = viewModel.camera.isPreviewShown
+    val emberScale by animateFloatAsState(if (showsCamera) VoiceCameraLayout.EMBER_SCALE else 1f, label = "emberScale")
+    BoxWithConstraints(modifier) {
+        // On a phone held on its side there is no room to stack them, so the card stands beside the ember.
+        val isSideBySide = showsCamera && VoiceCameraLayout.isSideBySide(maxWidth.value, maxHeight.value)
+        val card = if (isSideBySide) {
+            VoiceCameraLayout.sideCardSize(maxWidth.value - HearthTheme.spacing.gapXl.value, maxHeight.value)
+        } else {
+            VoiceCameraLayout.cardSize(maxWidth.value, maxHeight.value)
+        }
+        val cardSize = Modifier.size(card.width.dp, card.height.dp)
+        Row(
+            Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(HearthTheme.spacing.gapXl, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (isSideBySide) VoiceCameraCard(viewModel, presenter, camera, cardSize)
+            Column(
+                Modifier.weight(1f, fill = !isSideBySide),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(
+                    if (showsCamera) HearthTheme.spacing.xxxl else HearthTheme.spacing.gapXl,
+                    Alignment.CenterVertically,
+                ),
+            ) {
+                AnimatedVisibility(showsCamera && !isSideBySide) { VoiceCameraCard(viewModel, presenter, camera, cardSize) }
+                EmberButton(viewModel.state, emberScale, presenter::interruptAction)
+                Text(
+                    stringResource(viewModel.state.title()),
+                    style = HearthTheme.type.display,
+                    color = colors.ink,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                Text(
+                    captionWords(viewModel),
+                    color = colors.mute,
+                    style = HearthTheme.type.lead,
+                    textAlign = TextAlign.Center,
+                    maxLines = if (showsCamera) VoiceCameraLayout.CAPTION_MAXIMUM_LINES else CAPTION_MAXIMUM_LINES,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** The ember, which takes a tap to cut a reply short while there is one to cut short. */
+@Composable
+private fun EmberButton(state: VoiceStateKind, scale: Float, onInterrupt: () -> Unit) {
+    val canInterrupt = state == VoiceStateKind.THINKING || state == VoiceStateKind.SPEAKING
+    val interruptLabel = stringResource(R.string.voice_interrupt)
+    // A button, named for what it does, only while there is something to interrupt; otherwise it only decorates and
+    // a screen reader passes it by.
+    val interrupts = if (canInterrupt) {
+        Modifier
+            .clickable(onClickLabel = interruptLabel, role = Role.Button, onClick = onInterrupt)
+            .semantics { contentDescription = interruptLabel }
+    } else {
+        Modifier
+    }
+    Box(
+        Modifier.size(EmberTouchSize * scale).clip(HearthTheme.shapes.circle).then(interrupts),
+        contentAlignment = Alignment.Center,
+    ) { Ember(state, Modifier.requiredSize(EmberHaloSize).scale(scale)) }
 }
 
 /**

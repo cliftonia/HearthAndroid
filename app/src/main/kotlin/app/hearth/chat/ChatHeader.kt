@@ -16,9 +16,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,11 +28,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.hearth.R
@@ -46,9 +41,10 @@ import app.hearth.designsystem.HearthIconButton
 import app.hearth.designsystem.HearthIcons
 import app.hearth.designsystem.HearthTheme
 import app.hearth.domain.Conversation
+import app.hearth.domain.Project
 import app.hearth.domain.ServerSettings
 import app.hearth.shared.RenameDialog
-import app.hearth.shared.rememberConversationExporter
+import app.hearth.shared.isServerConfigured
 import app.hearth.shared.share
 import kotlinx.coroutines.launch
 
@@ -56,7 +52,7 @@ import kotlinx.coroutines.launch
  * The top of the chat: the way to the chat list at one end; at the other, the private chat button until the chat
  * begins, and from then on a new chat and the chat's own menu, with, before either, a ring that shows how much of the
  * cloud plan is used while a cloud model is chosen and a key for asking about the plan is saved. Beneath it, for a chat in a project, the project's name,
- * and for a chat a scheduled task filed, a note saying so.
+ * for a chat given a persona, the persona's name, and for a chat a scheduled task filed, a note saying so.
  *
  * The model is chosen from the composer, where the message it will answer is written.
  */
@@ -82,6 +78,7 @@ internal fun ChatHeader(viewModel: ChatViewModel, settings: ServerSettings, pres
             onDismiss = presenter::dismissUsageAction,
         )
     }
+    ChatFileShare(viewModel.sharedChatFile, presenter)
     Column {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = HearthTheme.spacing.xs, vertical = HearthTheme.spacing.xs),
@@ -97,21 +94,35 @@ internal fun ChatHeader(viewModel: ChatViewModel, settings: ServerSettings, pres
             // here alone. Once it has begun, a new chat and the chat's menu take its place.
             // The usage ring stands directly before whichever of the two is showing. Where there is neither, it stands
             // at the end of the bar itself.
-            val canChangePrivate = settings.isMemoryEnabled && settings.ollamaUrl != null
+            val canChangePrivate = settings.isMemoryEnabled && isServerConfigured(settings, presenter.cloudProviders)
             if (hasBegun && conversation.isPrivate) PrivateMark()
             if (showsUsage) {
                 val isLast = !hasBegun && !canChangePrivate
-                UsageRingButton(usage?.mostUsedPercent, Modifier.padding(end = if (isLast) HearthTheme.spacing.xl else HearthTheme.spacing.m), presenter::usageAction)
+                UsageRingButton(
+                    usage?.mostUsedPercent,
+                    Modifier.padding(end = if (isLast) HearthTheme.spacing.xl else HearthTheme.spacing.m),
+                    presenter::usageAction,
+                )
             }
             if (hasBegun) {
-                ChatControls(conversation, isInProject = project != null, presenter)
+                // Learning is offered where a reply may remember: not in a private chat, nor with memory switched off,
+                // nor in a chat that holds a file, a photo or anything from outside. It waits while a reply is written.
+                val canLearn = (!viewModel.isStreaming && !viewModel.isLearningFromChat).takeIf { viewModel.canLearn(settings, project) }
+                ChatControls(conversation, isInProject = project != null, canLearn, presenter)
             } else if (canChangePrivate || !showsUsage) {
                 PrivateToggle(conversation.isPrivate, canChange = canChangePrivate, presenter::togglePrivateAction)
             }
         }
-        project?.let { ProjectMark(it.name) }
-        if (conversation.taskId != null) TaskMark()
+        ChatMarks(conversation, project)
     }
+}
+
+/** What is said of the chat under the bar: the project it is in, the persona it was given, and that a task filed it. */
+@Composable
+private fun ChatMarks(conversation: Conversation, project: Project?) {
+    project?.let { ProjectMark(it.name) }
+    conversation.persona?.let { PersonaMark(it.name) }
+    if (conversation.taskId != null) TaskMark()
 }
 
 /** Says that a scheduled task filed this chat: its question was asked by the hub, not typed here. */
@@ -185,9 +196,10 @@ private fun PrivateMark() {
 
 /** A new chat, and the menu of what can be done with this one, side by side in one pill. */
 @Composable
-private fun ChatControls(conversation: Conversation, isInProject: Boolean, presenter: ChatPresenter) {
+private fun ChatControls(conversation: Conversation, isInProject: Boolean, canLearn: Boolean?, presenter: ChatPresenter) {
     val colors = HearthTheme.colors
     var isMenuOpen by remember { mutableStateOf(false) }
+    var isShareOpen by remember { mutableStateOf(false) }
     var isRenaming by remember { mutableStateOf(false) }
     Row(
         Modifier
@@ -200,7 +212,17 @@ private fun ChatControls(conversation: Conversation, isInProject: Boolean, prese
         HearthIconButton(HearthIcons.NewChat, stringResource(R.string.chat_new), onClick = presenter::newChatAction)
         Box {
             HearthIconButton(Icons.Outlined.MoreVert, stringResource(R.string.chat_options)) { isMenuOpen = true }
-            ChatMenu(conversation, isInProject, isMenuOpen, presenter, onRename = { isRenaming = true }, onDismiss = { isMenuOpen = false })
+            ChatMenu(
+                conversation,
+                isInProject,
+                canLearn,
+                isMenuOpen,
+                presenter,
+                onShare = { isShareOpen = true },
+                onRename = { isRenaming = true },
+                onDismiss = { isMenuOpen = false },
+            )
+            ChatShareMenu(conversation, isShareOpen, presenter, onDismiss = { isShareOpen = false })
         }
     }
     if (isRenaming) {
@@ -211,53 +233,3 @@ private fun ChatControls(conversation: Conversation, isInProject: Boolean, prese
     }
 }
 
-/** What can be done with a chat that has begun: pin it; share it, rename it or file it in a project; delete it. */
-@Composable
-private fun ChatMenu(
-    conversation: Conversation,
-    isInProject: Boolean,
-    isOpen: Boolean,
-    presenter: ChatPresenter,
-    onRename: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = HearthTheme.colors
-    val context = LocalContext.current
-    val conversations by presenter.conversations.collectAsStateWithLifecycle()
-    val isPinned = conversations.firstOrNull { it.id == conversation.id }?.isPinned == true
-    val exporter = rememberConversationExporter()
-    // Each group of the menu, with a line drawn between one group and the next.
-    val groups: List<List<Pair<Int, () -> Unit>>> = listOf(
-        listOf(
-            (if (isPinned) R.string.drawer_unpin else R.string.drawer_pin) to {
-                Haptics.play(HapticKind.LIGHT)
-                presenter.togglePinAction()
-            },
-        ),
-        listOf(
-            R.string.message_share to { share(context, exporter.markdown(conversation)) },
-            R.string.drawer_rename to onRename,
-            (if (isInProject) R.string.project_move else R.string.project_add) to presenter::projectAction,
-        ),
-        listOf(
-            R.string.drawer_delete to {
-                Haptics.play(HapticKind.WARNING)
-                presenter.deleteChatAction()
-            },
-        ),
-    )
-    DropdownMenu(expanded = isOpen, onDismissRequest = onDismiss) {
-        groups.forEachIndexed { index, group ->
-            if (index > 0) HorizontalDivider(color = colors.line)
-            group.forEach { (label, action) ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(label), color = if (label == R.string.drawer_delete) colors.danger else colors.ink) },
-                    onClick = {
-                        onDismiss()
-                        action()
-                    },
-                )
-            }
-        }
-    }
-}

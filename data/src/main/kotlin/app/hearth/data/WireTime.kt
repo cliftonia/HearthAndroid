@@ -37,7 +37,8 @@ object WireTime {
      */
     fun parse(text: String): Long? {
         val match = PATTERN.matchEntire(text) ?: return null
-        val (year, month, day, hour, minute, second) = match.destructured
+        val (year, month, day) = match.groupValues.subList(1, 4)
+        val (hour, minute, second) = match.groupValues.subList(4, 7)
         val fraction = match.groupValues[7]
         val millisecond = fraction.take(3).padEnd(3, '0').toLongOrNull() ?: 0L
         return try {

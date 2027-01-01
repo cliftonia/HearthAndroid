@@ -17,10 +17,12 @@ internal fun showcaseSync(application: Application, real: suspend () -> Int): su
 @Suppress("UNUSED_PARAMETER")
 internal fun showcaseCloudUsage(application: Application, real: CloudUsageProvider): CloudUsageProvider = real
 
-@Suppress("UNUSED_PARAMETER")
+// A function, like the debug build's, which decides: the two source sets must offer the same thing.
+@Suppress("UNUSED_PARAMETER", "FunctionOnlyReturningConstant")
 internal fun showcaseAllowsCapture(application: Application): Boolean = false
 
-@Suppress("UNUSED_PARAMETER")
+// As above: the debug build's reads the intent.
+@Suppress("UNUSED_PARAMETER", "FunctionOnlyReturningConstant")
 internal fun showcaseRequested(intent: Intent?): Boolean = false
 
 @Suppress("UNUSED_PARAMETER")

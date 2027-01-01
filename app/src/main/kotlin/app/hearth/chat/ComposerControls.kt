@@ -126,6 +126,7 @@ internal fun AttachMenu(
     isReadingAloud: Boolean?,
     presenter: ChatPresenter,
     attachments: AttachmentLoader,
+    personas: PersonaChoices? = null,
 ) {
     var isOpen by remember { mutableStateOf(false) }
     // Kept across the trip to the camera, during which Android may put the app away.
@@ -182,6 +183,7 @@ internal fun AttachMenu(
         // Photos can be chosen only where they can be used: by a model that can look at them, or by the picture server.
         isEnabled = { it.isAvailable(canSee) },
         isOn = { it.isOn(isResearching == true, isPictureMode, isReadingAloud == true) },
+        personas = personas,
     )
     // The menu opens from the box that holds the button, over the composer.
     Box {

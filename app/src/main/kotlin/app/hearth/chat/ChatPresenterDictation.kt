@@ -129,33 +129,7 @@ private suspend fun ChatPresenter.holdToTalk(requestMicrophone: suspend () -> Bo
         // From here a release finds a recording to stop, so the recogniser about to be made cannot outlive the press.
         state.update { it.copy(holdToTalk = begun, isDictating = true) }
         meter = scope.launch { dependencies.dictation.levels().collect { level -> state.update { it.copy(voiceLevel = level) } } }
-        var isFirstListen = true
-        var failedListens = 0
-        while (state.value.holdToTalk.let { it.isRecording && !it.isStopRequested } && failedListens < HOLD_TO_TALK_FAILED_LISTENS_LIMIT) {
-            val earlier = state.value.holdToTalk.transcript.trim()
-            val startedAt = now()
-            var hasHeard = false
-            try {
-                // The words wait in the press until it ends, so the composer keeps its resting shape under the finger.
-                dependencies.dictation.start().collect { update ->
-                    hasHeard = hasHeard || update.text.isNotBlank()
-                    val transcript = listOf(earlier, update.text).filter { part -> part.isNotEmpty() }.joinToString(" ")
-                    state.update { it.copy(holdToTalk = it.holdToTalk.hearing(transcript)) }
-                }
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (failure: Exception) {
-                // The first listen failing is the phone being unable to listen, which is said; a later one keeps what was heard.
-                if (isFirstListen) throw failure
-                Log.e(ChatPresenter.TAG, "Listening again failed: ${failure.javaClass.simpleName}")
-                failedListens += 1
-                continue
-            } finally {
-                isFirstListen = false
-            }
-            val endedAtOnce = !hasHeard && now() - startedAt < HOLD_TO_TALK_QUICK_END_MILLIS
-            failedListens = if (endedAtOnce) failedListens + 1 else 0
-        }
+        listenWhileHeld()
     } catch (failure: CancellationException) {
         throw failure
     } catch (failure: Exception) {
@@ -170,8 +144,48 @@ private suspend fun ChatPresenter.holdToTalk(requestMicrophone: suspend () -> Bo
                 isDictating = false,
                 voiceLevel = 0.0,
                 draft = listOfNotNull(current.draft.ifEmpty { null }, words).joinToString(" "),
-                dictatedDraftCount = current.dictatedDraftCount + if (words != null) 1 else 0,
+                insertedDraftCount = current.insertedDraftCount + if (words != null) 1 else 0,
             )
         }
     }
+}
+
+/**
+ * Listens for as long as the press lasts. The recogniser ends at a pause, so it is set listening again; when it
+ * keeps failing, or keeps ending at once with nothing heard, the press is given up.
+ */
+private suspend fun ChatPresenter.listenWhileHeld() {
+    var isFirstListen = true
+    var failedListens = 0
+    while (state.value.holdToTalk.let { it.isRecording && !it.isStopRequested } && failedListens < HOLD_TO_TALK_FAILED_LISTENS_LIMIT) {
+        val startedAt = now()
+        // `null` for a listen that failed.
+        val hasHeard = try {
+            heardOnce()
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            // The first listen failing is the phone being unable to listen, which is said; a later one keeps what was heard.
+            if (isFirstListen) throw failure
+            Log.e(ChatPresenter.TAG, "Listening again failed: ${failure.javaClass.simpleName}")
+            null
+        } finally {
+            isFirstListen = false
+        }
+        val endedAtOnce = hasHeard == false && now() - startedAt < HOLD_TO_TALK_QUICK_END_MILLIS
+        failedListens = if (hasHeard == null || endedAtOnce) failedListens + 1 else 0
+    }
+}
+
+/** Listens to one utterance, adding it after what the press has heard so far. Whether anything was heard. */
+private suspend fun ChatPresenter.heardOnce(): Boolean {
+    val earlier = state.value.holdToTalk.transcript.trim()
+    var hasHeard = false
+    // The words wait in the press until it ends, so the composer keeps its resting shape under the finger.
+    dependencies.dictation.start().collect { update ->
+        hasHeard = hasHeard || update.text.isNotBlank()
+        val transcript = listOf(earlier, update.text).filter { part -> part.isNotEmpty() }.joinToString(" ")
+        state.update { it.copy(holdToTalk = it.holdToTalk.hearing(transcript)) }
+    }
+    return hasHeard
 }

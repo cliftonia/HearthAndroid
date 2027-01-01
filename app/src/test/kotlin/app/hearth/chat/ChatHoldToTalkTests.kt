@@ -42,7 +42,7 @@ class ChatHoldToTalkTests {
 
         val state = subject.viewModel.value
         assertEquals("What is for dinner", state.draft)
-        assertEquals(1, state.dictatedDraftCount)
+        assertEquals(1, state.insertedDraftCount)
         assertEquals(HoldToTalk(), state.holdToTalk)
         assertFalse(state.isDictating)
         assertEquals(0.0, state.voiceLevel)
@@ -87,7 +87,7 @@ class ChatHoldToTalkTests {
         assertFalse(fixture.isListening)
         assertEquals(HoldToTalk(), subject.viewModel.value.holdToTalk)
         assertFalse(subject.viewModel.value.isDictating)
-        assertEquals(0, subject.viewModel.value.dictatedDraftCount)
+        assertEquals(0, subject.viewModel.value.insertedDraftCount)
     }
 
     @Test
@@ -179,7 +179,7 @@ class ChatHoldToTalkTests {
         runCurrent()
 
         assertEquals("One sentence and another and a third", subject.viewModel.value.draft)
-        assertEquals(1, subject.viewModel.value.dictatedDraftCount)
+        assertEquals(1, subject.viewModel.value.insertedDraftCount)
         assertEquals(HoldToTalk(), subject.viewModel.value.holdToTalk)
         assertFalse(subject.viewModel.value.isDictating)
         assertEquals(1, fixture.stopCount)

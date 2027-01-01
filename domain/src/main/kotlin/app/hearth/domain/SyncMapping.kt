@@ -1,10 +1,14 @@
 package app.hearth.domain
 
+import app.hearth.data.ChatPersonaDto
 import app.hearth.data.ConversationBodyDto
 import app.hearth.data.DocumentDto
+import app.hearth.data.DocumentSourceDto
 import app.hearth.data.MemoryBodyDto
+import app.hearth.data.MessageBranchDto
 import app.hearth.data.MessageDto
 import app.hearth.data.ProjectBodyDto
+import app.hearth.data.ReplyStatisticsDto
 import app.hearth.data.ReplyVersionDto
 import app.hearth.data.SearchSourceDto
 import app.hearth.data.SyncWire
@@ -54,7 +58,29 @@ internal fun conversationFrom(dto: ConversationBodyDto, id: ConversationId, modi
     createdAt = dto.createdAt,
     updatedAt = dto.lastActivityAt ?: dto.createdAt,
     modifiedAt = modifiedAt,
+    branches = dto.branches.orEmpty().mapNotNull(::branchFrom),
+    isImported = dto.isImported ?: false,
+    persona = dto.persona?.let(::personaFrom),
+    tags = TagRule.cleaned(dto.tags.orEmpty()),
 )
+
+/** A chat's persona from its synced form; `null` for one with no instructions, which no app writes. */
+internal fun personaFrom(dto: ChatPersonaDto): ChatPersona? =
+    dto.instructions?.takeIf { it.isNotEmpty() }?.let { ChatPersona(name = dto.name.orEmpty(), instructions = it) }
+
+/** A branch from its synced form; `null` for one with no messages, which no app writes. Fails on an identifier that is not a UUID. */
+internal fun branchFrom(dto: MessageBranchDto): MessageBranch? {
+    fun unreadable(): Nothing = throw SyncMappingError(SyncMappingError.Kind.INVALID_IDENTIFIER)
+    val id = canonicalUuid(dto.id) ?: unreadable()
+    val parentId = dto.parentId?.let { canonicalUuid(it) ?: unreadable() }
+    val messages = dto.messages.map(::messageFrom)
+    if (messages.isEmpty()) return null
+    return MessageBranch(id = MessageBranchId(id), parentId = parentId?.let(::MessageId), messages = messages)
+}
+
+/** The figures from their synced form; `null` when it holds none a server reported. */
+internal fun statisticsFrom(dto: ReplyStatisticsDto): ReplyStatistics? =
+    ReplyStatistics(dto.outputTokens, dto.generationSeconds, dto.promptTokens, dto.firstWordSeconds).takeUnless { it.isEmpty }
 
 /** A message from its synced form. Fails on an identifier that is not a UUID, a role this app does not know, or a picture that is not Base64. */
 internal fun messageFrom(dto: MessageDto): Message {
@@ -85,6 +111,11 @@ internal fun messageFrom(dto: MessageDto): Message {
         versionIndex = dto.versionIndex ?: 0,
         isResearch = dto.isResearch ?: false,
         createdAt = dto.createdAt,
+        contextSummary = dto.contextSummary,
+        modelId = dto.modelId?.let(::ModelId),
+        statistics = dto.statistics?.let(::statisticsFrom),
+        bookmarkedAt = dto.bookmarkedAt,
+        documentSources = dto.documentSources.orEmpty().mapNotNull(::documentSourceFrom),
     )
 }
 
@@ -93,6 +124,26 @@ internal fun versionFrom(dto: ReplyVersionDto) = ReplyVersion(
     thinking = dto.thinking.orEmpty(),
     thinkingSeconds = dto.thinkingSeconds,
     sources = dto.sources.orEmpty().mapNotNull(::sourceFrom),
+    modelId = dto.modelId?.let(::ModelId),
+    statistics = dto.statistics?.let(::statisticsFrom),
+    documentSources = dto.documentSources.orEmpty().mapNotNull(::documentSourceFrom),
+)
+
+/** A cited passage from its synced form; `null` for one without a number, a place, or a file's identifier that is a UUID. */
+internal fun documentSourceFrom(dto: DocumentSourceDto): DocumentSource? {
+    val number = dto.number ?: return null
+    val ordinal = dto.ordinal ?: return null
+    val documentId = dto.documentId?.let { canonicalUuid(it.lowercase()) } ?: return null
+    return DocumentSource(number, documentId, dto.name.orEmpty(), dto.page, ordinal, dto.excerpt.orEmpty())
+}
+
+internal fun documentSourceBody(source: DocumentSource) = DocumentSourceDto(
+    number = source.number,
+    documentId = source.documentId.lowercase(),
+    name = source.name,
+    page = source.page,
+    ordinal = source.ordinal,
+    excerpt = source.excerpt,
 )
 
 /**
@@ -109,12 +160,21 @@ internal fun documentFrom(dto: DocumentDto) = AttachedDocument(
     text = dto.text.orEmpty(),
 )
 
-/** A project from its synced body. [updatedAt] is the envelope's, which is when the project last changed. */
-internal fun projectFrom(dto: ProjectBodyDto, id: ProjectId, updatedAt: Long) = Project(
+/**
+ * The reference files of a synced project, with their texts. Should two share an identifier, which no app writes,
+ * the first is kept: each is kept on the device under its identifier.
+ */
+internal fun filesFrom(dto: ProjectBodyDto): List<AttachedDocument> = dto.documents.orEmpty().map(::documentFrom).distinctBy { it.id }
+
+/**
+ * A project from its synced body, listing what is kept of each of the given files, which are the body's
+ * ([filesFrom]). [updatedAt] is the envelope's, which is when the project last changed.
+ */
+internal fun projectFrom(dto: ProjectBodyDto, files: List<AttachedDocument>, id: ProjectId, updatedAt: Long) = Project(
     id = id,
     name = dto.name.orEmpty(),
     instructions = dto.instructions.orEmpty(),
-    documents = dto.documents.orEmpty().map(::documentFrom),
+    documents = files.map(ProjectDocument::describing),
     createdAt = dto.createdAt,
     updatedAt = updatedAt,
 )
@@ -174,6 +234,23 @@ internal fun conversationBody(conversation: Conversation) = ConversationBodyDto(
     createdAt = conversation.createdAt,
     lastActivityAt = conversation.updatedAt,
     messages = conversation.messages.map(::messageBody),
+    branches = conversation.branches.map(::branchBody).ifEmpty { null },
+    persona = conversation.persona?.let { ChatPersonaDto(name = it.name, instructions = it.instructions) },
+    isImported = true.takeIf { conversation.isImported },
+    tags = conversation.tags.ifEmpty { null },
+)
+
+internal fun branchBody(branch: MessageBranch) = MessageBranchDto(
+    id = branch.id.raw.lowercase(),
+    parentId = branch.parentId?.raw?.lowercase(),
+    messages = branch.messages.map(::messageBody),
+)
+
+internal fun statisticsBody(statistics: ReplyStatistics) = ReplyStatisticsDto(
+    outputTokens = statistics.outputTokens,
+    generationSeconds = statistics.generationSeconds,
+    promptTokens = statistics.promptTokens,
+    firstWordSeconds = statistics.firstWordSeconds,
 )
 
 internal fun messageBody(message: Message) = MessageDto(
@@ -192,6 +269,11 @@ internal fun messageBody(message: Message) = MessageDto(
     versionIndex = message.versionIndex,
     isResearch = message.isResearch,
     createdAt = message.createdAt,
+    contextSummary = message.contextSummary,
+    modelId = message.modelId?.raw,
+    statistics = message.statistics?.let(::statisticsBody),
+    bookmarkedAt = message.bookmarkedAt,
+    documentSources = message.documentSources.map(::documentSourceBody).ifEmpty { null },
 )
 
 internal fun versionBody(version: ReplyVersion) = ReplyVersionDto(
@@ -199,17 +281,21 @@ internal fun versionBody(version: ReplyVersion) = ReplyVersionDto(
     thinking = version.thinking,
     thinkingSeconds = version.thinkingSeconds,
     sources = version.sources.map(::sourceBody),
+    modelId = version.modelId?.raw,
+    statistics = version.statistics?.let(::statisticsBody),
+    documentSources = version.documentSources.map(::documentSourceBody).ifEmpty { null },
 )
 
 internal fun sourceBody(source: SearchSource) = SearchSourceDto(title = source.title, url = source.url, snippet = source.snippet)
 
 internal fun documentBody(document: AttachedDocument) = DocumentDto(id = document.id.lowercase(), name = document.name, text = document.text)
 
-internal fun projectBody(project: Project) = ProjectBodyDto(
+/** A project's synced body, which carries the texts of its reference files: the given ones, read from where they are kept. */
+internal fun projectBody(project: Project, files: List<AttachedDocument>) = ProjectBodyDto(
     schema = SyncWire.SCHEMA,
     name = project.name,
     instructions = project.instructions,
-    documents = project.documents.map(::documentBody),
+    documents = files.map(::documentBody),
     createdAt = project.createdAt,
 )
 

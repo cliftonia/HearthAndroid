@@ -21,7 +21,10 @@ import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Reads the photos and files the user picks or shares from another app. Nothing leaves the phone here; the text or picture goes only to the user's own server. */
+/**
+ * Reads the photos and files the user picks or shares from another app. Nothing leaves the phone here; the text or
+ * picture goes only to the user's own server.
+ */
 class AttachmentLoader(private val context: Context) {
 
     /** The files that could be read, and how many could not. */

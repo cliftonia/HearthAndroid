@@ -11,7 +11,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.DatePicker
@@ -49,14 +48,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.hearth.R
-import app.hearth.designsystem.HapticKind
-import app.hearth.designsystem.Haptics
 import app.hearth.designsystem.HearthCard
 import app.hearth.designsystem.HearthDropdownField
 import app.hearth.designsystem.HearthIconButton
 import app.hearth.designsystem.HearthSwitchRow
 import app.hearth.designsystem.HearthSegmentedChoice
 import app.hearth.designsystem.HearthTheme
+import app.hearth.shared.ConfirmDeletionDialog
 import app.hearth.shared.DiscardChangesDialog
 import app.hearth.domain.TaskModels
 import app.hearth.domain.TaskTime
@@ -67,6 +65,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
+import java.util.Locale
 
 /**
  * Makes or changes a scheduled task: its title, what it asks, the cloud model, when it runs and whether the web is
@@ -85,28 +84,7 @@ internal fun TaskEditorPage(presenter: SettingsPresenter) {
     val colors = HearthTheme.colors
     var isConfirmingDelete by remember { mutableStateOf(false) }
     if (isAskingToDiscard) DiscardChangesDialog(onKeepEditing = presenter::keepEditingTaskAction, onDiscard = presenter::discardTaskAction)
-    HearthCard {
-        OutlinedTextField(
-            value = current.title,
-            onValueChange = { text -> presenter.taskDraftAction { it.copy(title = text) } },
-            label = { Text(stringResource(R.string.task_title)) },
-            placeholder = { Text(stringResource(R.string.task_title_placeholder)) },
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = current.prompt,
-            onValueChange = { text -> presenter.taskDraftAction { it.copy(prompt = text) } },
-            label = { Text(stringResource(R.string.task_prompt)) },
-            placeholder = { Text(stringResource(R.string.task_prompt_placeholder)) },
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            minLines = 3,
-            maxLines = 10,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        ModelField(current.model, TaskModels.choices(models)) { model -> presenter.taskDraftAction { it.copy(model = model) } }
-    }
+    WordingCard(current, TaskModels.choices(models), presenter)
     ScheduleCard(current, presenter)
     HearthCard {
         HearthSwitchRow(
@@ -128,19 +106,40 @@ internal fun TaskEditorPage(presenter: SettingsPresenter) {
         TextButton(onClick = { isConfirmingDelete = true }) { Text(stringResource(R.string.task_delete), color = colors.danger) }
     }
     if (isConfirmingDelete) {
-        AlertDialog(
-            onDismissRequest = { isConfirmingDelete = false },
-            title = { Text(stringResource(R.string.task_delete_question)) },
-            text = { Text(stringResource(R.string.task_delete_message)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    isConfirmingDelete = false
-                    Haptics.play(HapticKind.WARNING)
-                    presenter.deleteTaskAction()
-                }) { Text(stringResource(R.string.common_delete), color = colors.danger) }
-            },
-            dismissButton = { TextButton(onClick = { isConfirmingDelete = false }) { Text(stringResource(R.string.settings_cancel)) } },
+        ConfirmDeletionDialog(
+            title = stringResource(R.string.task_delete_question),
+            message = stringResource(R.string.task_delete_message),
+            confirmLabel = stringResource(R.string.common_delete),
+            onDismiss = { isConfirmingDelete = false },
+            onConfirm = presenter::deleteTaskAction,
         )
+    }
+}
+
+/** The task's title, what it asks, and the model that is asked. */
+@Composable
+private fun WordingCard(draft: TaskDraft, modelChoices: List<String>, presenter: SettingsPresenter) {
+    HearthCard {
+        OutlinedTextField(
+            value = draft.title,
+            onValueChange = { text -> presenter.taskDraftAction { it.copy(title = text) } },
+            label = { Text(stringResource(R.string.task_title)) },
+            placeholder = { Text(stringResource(R.string.task_title_placeholder)) },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = draft.prompt,
+            onValueChange = { text -> presenter.taskDraftAction { it.copy(prompt = text) } },
+            label = { Text(stringResource(R.string.task_prompt)) },
+            placeholder = { Text(stringResource(R.string.task_prompt_placeholder)) },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            minLines = 3,
+            maxLines = 10,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        ModelField(draft.model, modelChoices) { model -> presenter.taskDraftAction { it.copy(model = model) } }
     }
 }
 
@@ -193,16 +192,7 @@ private fun ScheduleCard(draft: TaskDraft, presenter: SettingsPresenter) {
         }
         if (draft.repeat == TaskRepeatKind.WEEKLY) {
             Text(stringResource(R.string.task_weekday), color = colors.mute, style = HearthTheme.type.footnoteSnug)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(HearthTheme.spacing.s)) {
-                DayOfWeek.entries.forEach { day ->
-                    FilterChip(
-                        selected = draft.weekday == day.value,
-                        onClick = { presenter.taskDraftAction { it.copy(weekday = day.value) } },
-                        label = { Text(day.getDisplayName(TextStyle.SHORT, locale)) },
-                        modifier = Modifier.semantics { contentDescription = day.getDisplayName(TextStyle.FULL, locale) },
-                    )
-                }
-            }
+            WeekdayChips(draft.weekday, locale) { weekday -> presenter.taskDraftAction { it.copy(weekday = weekday) } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(HearthTheme.spacing.m)) {
             val time = stringResource(R.string.task_time, rememberTaskTimeFormat().time(draft.time))
@@ -228,6 +218,21 @@ private fun ScheduleCard(draft: TaskDraft, presenter: SettingsPresenter) {
         DateDialog(draft.date, onDismiss = { isPickingDate = false }) { date ->
             isPickingDate = false
             presenter.taskDraftAction { it.copy(date = date) }
+        }
+    }
+}
+
+/** The days of the week to choose one from, named in short and read out in full. */
+@Composable
+private fun WeekdayChips(chosen: Int, locale: Locale, onChoose: (Int) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(HearthTheme.spacing.s)) {
+        DayOfWeek.entries.forEach { day ->
+            FilterChip(
+                selected = chosen == day.value,
+                onClick = { onChoose(day.value) },
+                label = { Text(day.getDisplayName(TextStyle.SHORT, locale)) },
+                modifier = Modifier.semantics { contentDescription = day.getDisplayName(TextStyle.FULL, locale) },
+            )
         }
     }
 }

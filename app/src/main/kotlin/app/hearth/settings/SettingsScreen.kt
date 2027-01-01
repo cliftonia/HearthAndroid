@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -37,8 +38,11 @@ import app.hearth.designsystem.Haptics
 import app.hearth.designsystem.HearthIconButton
 import app.hearth.designsystem.sharedAxisX
 import app.hearth.designsystem.HearthTheme
+import app.hearth.domain.ServerSettings
 import app.hearth.integrations.ProfilePhotoLoader
 import app.hearth.shared.UnlockMethodKind
+import app.hearth.shared.customProviderName
+import app.hearth.shared.title
 
 /**
  * Where the servers are named and the app's behaviour is chosen. The list is a few groups of rows, most of which
@@ -63,19 +67,7 @@ fun SettingsScreen(
     val taskDraft by presenter.taskDraft.collectAsStateWithLifecycle()
     val avatar = rememberAvatar(photo)
     LaunchedEffect(Unit) { presenter.loadProfilePhotoAction() }
-    val title = when (page) {
-        SettingsPageKind.MAIN -> R.string.drawer_settings
-        SettingsPageKind.PROFILE -> R.string.profile_title
-        SettingsPageKind.MEMORY -> R.string.memory_title
-        SettingsPageKind.WEB_SEARCH -> R.string.composer_search
-        SettingsPageKind.VOICE -> R.string.settings_voice
-        SettingsPageKind.PICTURES -> R.string.picture_section
-        SettingsPageKind.SERVERS -> R.string.settings_servers
-        SettingsPageKind.NOTIFICATIONS -> R.string.notifications_title
-        SettingsPageKind.SYNC -> R.string.sync_title
-        SettingsPageKind.TASKS -> R.string.tasks_title
-        SettingsPageKind.TASK -> if (taskDraft?.isExisting == true) R.string.task_edit else R.string.task_new
-    }
+    val title = pageTitle(page, presenter, isExistingTask = taskDraft?.isExisting == true)
     // The list keeps its place while a page it led to is looked at; each such page starts at its own top. The bar
     // over the page is tinted once the page has scrolled under it, so it reads which is which.
     val listScroll = rememberScrollState()
@@ -89,8 +81,10 @@ fun SettingsScreen(
     )
     Column(modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text(stringResource(title), style = HearthTheme.type.brand, modifier = Modifier.semantics { heading() }) },
-            navigationIcon = { HearthIconButton(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.settings_back), onClick = presenter::backAction) },
+            title = { Text(title, style = HearthTheme.type.brand, modifier = Modifier.semantics { heading() }) },
+            navigationIcon = {
+                HearthIconButton(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.settings_back), onClick = presenter::backAction)
+            },
             actions = { if (page == SettingsPageKind.TASK) taskDraft?.let { TaskSaveButton(presenter, it) } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = barColor, titleContentColor = HearthTheme.colors.ink),
             // The window's edges are kept clear by the screen's own padding.
@@ -103,31 +97,59 @@ fun SettingsScreen(
             label = "settings page",
         ) { shown ->
             SettingsPage(scrolls[shown] ?: listScroll) {
-                when (shown) {
-                    SettingsPageKind.MAIN -> SettingsList(settings, avatar, presenter, authenticate, unlockMethod)
-                    SettingsPageKind.PROFILE -> ProfilePage(settings, avatar, presenter, photos)
-                    SettingsPageKind.MEMORY -> MemoryPage(settings, presenter)
-                    SettingsPageKind.WEB_SEARCH -> WebSearchPage(settings, presenter)
-                    SettingsPageKind.VOICE -> VoicePage(settings, presenter)
-                    SettingsPageKind.PICTURES -> PicturesPage(settings, presenter)
-                    SettingsPageKind.SERVERS -> ServersPage(settings, presenter)
-                    SettingsPageKind.NOTIFICATIONS -> NotificationsPage(settings, presenter)
-                    SettingsPageKind.SYNC -> SyncPage(presenter)
-                    SettingsPageKind.TASKS -> TasksPage(presenter)
-                    SettingsPageKind.TASK -> TaskEditorPage(presenter)
-                }
+                PageContent(shown, settings, avatar, presenter, photos, authenticate, unlockMethod)
             }
         }
     }
 }
 
-/** How far in a page is: the list, a page it leads to, and the task editor beyond the tasks. */
+/** The page that is showing. */
+@Composable
+private fun PageContent(
+    shown: SettingsPageKind,
+    settings: ServerSettings,
+    avatar: ImageBitmap?,
+    presenter: SettingsPresenter,
+    photos: ProfilePhotoLoader,
+    authenticate: (onResult: (Boolean) -> Unit) -> Unit,
+    unlockMethod: UnlockMethodKind,
+) {
+        when (shown) {
+            SettingsPageKind.MAIN -> SettingsList(settings, avatar, presenter, authenticate, unlockMethod)
+            SettingsPageKind.PROFILE -> ProfilePage(settings, avatar, presenter, photos)
+            SettingsPageKind.MEMORY -> MemoryPage(settings, presenter)
+            SettingsPageKind.PROMPTS -> PromptsPage(presenter.promptEditor)
+            SettingsPageKind.PERSONAS -> PersonasPage(presenter)
+            SettingsPageKind.WEB_SEARCH -> WebSearchPage(settings, presenter)
+            SettingsPageKind.MEANING_SEARCH -> MeaningSearchPage(settings, presenter)
+            SettingsPageKind.VOICE -> VoicePage(settings, presenter)
+            SettingsPageKind.PICTURES -> PicturesPage(settings, presenter)
+            SettingsPageKind.SERVERS -> ServersPage(settings, presenter)
+            SettingsPageKind.NOTIFICATIONS -> NotificationsPage(settings, presenter)
+            SettingsPageKind.SYNC -> SyncPage(presenter)
+            SettingsPageKind.TASKS -> TasksPage(presenter)
+            SettingsPageKind.TASK -> TaskEditorPage(presenter)
+            SettingsPageKind.CLOUD_PROVIDERS -> CloudProvidersPage(presenter)
+            SettingsPageKind.CLOUD_PROVIDER -> CloudProviderPage(presenter)
+        }
+}
+
+/** What stands over a page: its name, or over one cloud provider's page the provider's. */
+@Composable
+private fun pageTitle(page: SettingsPageKind, presenter: SettingsPresenter, isExistingTask: Boolean): String {
+    if (page != SettingsPageKind.CLOUD_PROVIDER) return stringResource(page.title(isExistingTask))
+    val kind by presenter.cloudProviderForm.kind.collectAsStateWithLifecycle()
+    return kind.title(customProviderName(presenter.cloudProviderStore))
+}
+
+/** How far in a page is: the list, a page it leads to, and the task editor and one cloud provider beyond their lists. */
 private val SettingsPageKind.depth: Int
     get() = when (this) {
         SettingsPageKind.MAIN -> 0
-        SettingsPageKind.TASK -> 2
-        SettingsPageKind.PROFILE, SettingsPageKind.MEMORY, SettingsPageKind.WEB_SEARCH, SettingsPageKind.TASKS, SettingsPageKind.VOICE,
-        SettingsPageKind.PICTURES, SettingsPageKind.NOTIFICATIONS, SettingsPageKind.SERVERS, SettingsPageKind.SYNC -> 1
+        SettingsPageKind.TASK, SettingsPageKind.CLOUD_PROVIDER -> 2
+        SettingsPageKind.PROFILE, SettingsPageKind.MEMORY, SettingsPageKind.PROMPTS, SettingsPageKind.PERSONAS, SettingsPageKind.WEB_SEARCH,
+        SettingsPageKind.MEANING_SEARCH, SettingsPageKind.TASKS, SettingsPageKind.VOICE, SettingsPageKind.PICTURES, SettingsPageKind.NOTIFICATIONS,
+        SettingsPageKind.SERVERS, SettingsPageKind.SYNC, SettingsPageKind.CLOUD_PROVIDERS -> 1
     }
 
 /** Keeps the task being edited, from the top app bar, as Android's full-screen editors do. */
@@ -156,4 +178,24 @@ private fun SettingsPage(scroll: ScrollState, content: @Composable ColumnScope.(
             content = content,
         )
     }
+}
+
+/** What the bar over a page calls it. The task editor is named for whether its task exists yet. */
+private fun SettingsPageKind.title(isExistingTask: Boolean): Int = when (this) {
+    SettingsPageKind.MAIN -> R.string.drawer_settings
+    SettingsPageKind.PROFILE -> R.string.profile_title
+    SettingsPageKind.MEMORY -> R.string.memory_title
+    SettingsPageKind.PROMPTS -> R.string.prompts_title
+    SettingsPageKind.PERSONAS -> R.string.personas_title
+    SettingsPageKind.WEB_SEARCH -> R.string.composer_search
+    SettingsPageKind.MEANING_SEARCH -> R.string.meaning_search_title
+    SettingsPageKind.VOICE -> R.string.settings_voice
+    SettingsPageKind.PICTURES -> R.string.picture_section
+    SettingsPageKind.SERVERS -> R.string.settings_servers
+    SettingsPageKind.NOTIFICATIONS -> R.string.notifications_title
+    SettingsPageKind.SYNC -> R.string.sync_title
+    SettingsPageKind.TASKS -> R.string.tasks_title
+    SettingsPageKind.TASK -> if (isExistingTask) R.string.task_edit else R.string.task_new
+    // One provider's page is headed by the provider's own name, which is not a fixed string (`pageTitle`).
+    SettingsPageKind.CLOUD_PROVIDERS, SettingsPageKind.CLOUD_PROVIDER -> R.string.cloud_providers
 }

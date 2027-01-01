@@ -77,7 +77,7 @@ internal object ImageGraph {
         sampling += mapOf(
             "model" to model, "positive" to link("2", 0), "negative" to link("3", 0), "latent_image" to link("4", 0), "seed" to seed, "denoise" to 1.0,
         )
-        nodes["5"] = node("KSampler", *sampling.toList().toTypedArray())
+        nodes["5"] = node("KSampler", sampling)
         nodes["6"] = node("VAEDecode", "samples" to link("5", 0), "vae" to vae)
         nodes["7"] = node("PreviewImage", "images" to link("6", 0))
         return JsonObject(nodes)
@@ -131,8 +131,10 @@ internal object ImageGraph {
     private fun link(node: String, slot: Int): JsonArray = JsonArray(listOf(JsonPrimitive(node), JsonPrimitive(slot)))
 
     /** One node: its kind and its inputs, each a link to another node, a number or a word. */
-    private fun node(kind: String, vararg inputs: Pair<String, Any>): JsonObject {
-        val values = inputs.associate { (name, value) ->
+    private fun node(kind: String, vararg inputs: Pair<String, Any>): JsonObject = node(kind, inputs.toMap())
+
+    private fun node(kind: String, inputs: Map<String, Any>): JsonObject {
+        val values = inputs.entries.associate { (name, value) ->
             name to when (value) {
                 is JsonElement -> value
                 is Number -> JsonPrimitive(value)

@@ -105,6 +105,27 @@ data class ConversationBodyDto(
     @Serializable(with = WireTimeSerializer::class) val createdAt: Long,
     @Serializable(with = WireTimeSerializer::class) val lastActivityAt: Long? = null,
     val messages: List<MessageDto>? = null,
+    /** The other versions of the chat, set aside when a message was edited; left out of a chat that has none. */
+    val branches: List<MessageBranchDto>? = null,
+    /** The role the chat was given when a persona was chosen for it; left out of a chat that has none. */
+    val persona: ChatPersonaDto? = null,
+    /** Whether the chat was brought in from another service's export; left out of one that was not. */
+    val isImported: Boolean? = null,
+    /** The tags the chat carries, in the order they were added; left out of a chat that has none. */
+    val tags: List<String>? = null,
+)
+
+/** The role a chat was given: a copy of a persona's name and instructions as they stood when it was chosen. */
+@Serializable
+data class ChatPersonaDto(val name: String? = null, val instructions: String? = null)
+
+/** The messages that followed one point of a conversation before the first of them was edited. */
+@Serializable
+data class MessageBranchDto(
+    val id: String,
+    /** The message the branch follows; left out when it takes the place of the conversation's first message. */
+    val parentId: String? = null,
+    val messages: List<MessageDto>,
 )
 
 /** One message of a conversation's body. Pictures are JPEGs in standard Base64. */
@@ -122,6 +143,16 @@ data class MessageDto(
     val versionIndex: Int? = null,
     val isResearch: Boolean? = null,
     @Serializable(with = WireTimeSerializer::class) val createdAt: Long,
+    /** A summary of the conversation before this message, on the message a long chat is now sent from; left out of every other message. */
+    val contextSummary: String? = null,
+    /** The model that wrote the shown attempt at a reply; left out of the user's messages and of older replies. */
+    val modelId: String? = null,
+    /** How fast and how long the shown attempt was, as the server reported it; left out where it reported nothing. */
+    val statistics: ReplyStatisticsDto? = null,
+    /** When the user bookmarked the message; left out of a message that is not bookmarked. */
+    @Serializable(with = WireTimeSerializer::class) val bookmarkedAt: Long? = null,
+    /** The passages of reference files the shown attempt cited; left out of a message that cited none. */
+    val documentSources: List<DocumentSourceDto>? = null,
 )
 
 /** An earlier or later attempt at a reply. */
@@ -131,6 +162,44 @@ data class ReplyVersionDto(
     val thinking: String? = null,
     val thinkingSeconds: Int? = null,
     val sources: List<SearchSourceDto>? = null,
+    /** The model that wrote the attempt; left out of one made before that was kept. */
+    val modelId: String? = null,
+    /** How fast and how long the attempt was; left out where the server reported nothing. */
+    val statistics: ReplyStatisticsDto? = null,
+    /** The passages of reference files the attempt cited; left out where it cited none. */
+    val documentSources: List<DocumentSourceDto>? = null,
+)
+
+/**
+ * A passage of a project's reference file that a reply cited. Every field may be missing in what another app wrote:
+ * one without a number, a place or a file's identifier is dropped by whoever reads it.
+ */
+@Serializable
+data class DocumentSourceDto(
+    /** The number the reply cites it by. */
+    val number: Int? = null,
+    /** The file's identifier, a lowercase UUID. */
+    val documentId: String? = null,
+    val name: String? = null,
+    /** The page the passage begins on; left out for a file without pages. */
+    val page: Int? = null,
+    /** Where the passage stands among the file's passages, counting from one. */
+    val ordinal: Int? = null,
+    /** The passage's first words. */
+    val excerpt: String? = null,
+)
+
+/** The figures a server reported for one attempt at a reply. Every one is left out where it is not known. */
+@Serializable
+data class ReplyStatisticsDto(
+    /** How many tokens the model wrote. */
+    val outputTokens: Int? = null,
+    /** How long the model took to write them, in seconds. */
+    val generationSeconds: Double? = null,
+    /** How many tokens the model was given to read. */
+    val promptTokens: Int? = null,
+    /** How long the first word took to arrive after the reply was asked for, in seconds. */
+    val firstWordSeconds: Double? = null,
 )
 
 /** A web page a reply was written from. Its address is untrusted. */

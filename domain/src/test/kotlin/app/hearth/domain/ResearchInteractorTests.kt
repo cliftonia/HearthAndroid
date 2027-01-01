@@ -90,7 +90,13 @@ class ResearchInteractorTests {
 
     @Test
     fun `addresses that are not public web pages are never fetched`() = runTest {
-        val addresses = listOf("http://plain.example/a", "https://nas.local/b", "https://box.example.ts.net/c", "https://192.168.1.4/d", "https://fine.example/e")
+        val addresses = listOf(
+            "http://plain.example/a",
+            "https://nas.local/b",
+            "https://box.example.ts.net/c",
+            "https://192.168.1.4/d",
+            "https://fine.example/e",
+        )
         val harness = ResearchHarness(results = { addresses.map { SearchSource("Page", it, "") } })
 
         harness.events()

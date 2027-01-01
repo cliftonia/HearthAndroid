@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.pluralStringResource
@@ -51,8 +52,6 @@ internal fun UsageRingButton(percent: Int?, modifier: Modifier = Modifier, onCli
     val shape = HearthTheme.shapes.circle
     val isNearlySpent = (percent ?: 0) >= CloudUsage.NEARLY_SPENT_PERCENT
     val tint = if (isNearlySpent) colors.danger else colors.pine
-    val track = colors.line
-    val ringWidth = HearthTheme.strokes.ring
     val share by animateFloatAsState((percent ?: 0) / FULL_PERCENT, label = "usage ring")
     val label = stringResource(R.string.usage_ring_label)
     val value = percent?.let { pluralStringResource(R.plurals.usage_ring_value, it, it) }.orEmpty()
@@ -70,16 +69,7 @@ internal fun UsageRingButton(percent: Int?, modifier: Modifier = Modifier, onCli
             },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(HearthTheme.sizes.usageRing)) {
-            val stroke = ringWidth.toPx()
-            // The ring is drawn down the middle of its line, so it is set in by half the line's width.
-            val topLeft = Offset(stroke / 2, stroke / 2)
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawArc(track, 0f, FULL_TURN_DEGREES, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke))
-            if (share > 0f) {
-                drawArc(tint, RING_START_DEGREES, FULL_TURN_DEGREES * share, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-            }
-        }
+        Ring(share, tint)
         // The number is heard as the button's state, in words; the figure itself is not read out again.
         Text(
             percent?.toString() ?: stringResource(R.string.usage_ring_unknown),
@@ -90,5 +80,23 @@ internal fun UsageRingButton(percent: Int?, modifier: Modifier = Modifier, onCli
             softWrap = false,
             modifier = Modifier.clearAndSetSemantics { },
         )
+    }
+}
+
+/** The ring itself: its whole track, and over it the part that is used, from the top round. */
+@Composable
+private fun Ring(share: Float, tint: Color) {
+    val track = HearthTheme.colors.line
+    val ringWidth = HearthTheme.strokes.ring
+    Canvas(Modifier.size(HearthTheme.sizes.usageRing)) {
+        val stroke = ringWidth.toPx()
+        // The ring is drawn down the middle of its line, so it is set in by half the line's width.
+        val topLeft = Offset(stroke / 2, stroke / 2)
+        val arcSize = Size(size.width - stroke, size.height - stroke)
+        drawArc(track, 0f, FULL_TURN_DEGREES, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke))
+        if (share > 0f) {
+            val used = Stroke(stroke, cap = StrokeCap.Round)
+            drawArc(tint, RING_START_DEGREES, FULL_TURN_DEGREES * share, useCenter = false, topLeft = topLeft, size = arcSize, style = used)
+        }
     }
 }

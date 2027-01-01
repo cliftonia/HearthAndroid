@@ -255,7 +255,12 @@ class SpeechTests {
 
     @Test
     fun `attached files and photos reach the model and close memory`() = kotlinx.coroutines.test.runTest {
-        val message = Message(role = MessageRole.USER, text = "Summarise", images = listOf("QUJD"), documents = listOf(AttachedDocument(name = "a.txt", text = "Body")))
+        val message = Message(
+            role = MessageRole.USER,
+            text = "Summarise",
+            images = listOf("QUJD"),
+            documents = listOf(AttachedDocument(name = "a.txt", text = "Body")),
+        )
         val prompt = PromptBuilder("").messages(listOf(message), emptyList(), 0, style = ReplyStyle.VOICE)
         assertEquals("Attached file \"a.txt\":\nBody\n\nSummarise", prompt.last().text)
         assertEquals(listOf("QUJD"), prompt.last().images)
