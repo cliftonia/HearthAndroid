@@ -37,7 +37,10 @@ fun ChatPresenter.giveConsentAction() {
     action?.invoke()
 }
 
-/** The user does not agree: what was waiting is given up, and the message is still in the composer. */
+/**
+ * The user does not agree: what was waiting is given up, and the message is still in the composer. So it is when the
+ * chat or the message changes while the question stands: only what was seen may be sent.
+ */
 fun ChatPresenter.refuseConsentAction() {
     actionAwaitingConsent = null
     state.update { it.copy(consentRecipient = null) }

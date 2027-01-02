@@ -34,6 +34,7 @@ fun ChatPresenter.addDocumentsAction(documents: List<AttachedDocument>, unreadab
 
 /** Puts what was shared from another app into the message being written: words after the draft, photos and files beside it. */
 fun ChatPresenter.receiveSharedAction(text: String, images: List<String>, documents: List<AttachedDocument>, unreadableCount: Int) {
+    refuseConsentAction()
     state.update { it.copy(draft = listOf(it.draft, text.trim()).filter { part -> part.isNotEmpty() }.joinToString("\n")) }
     addImagesAction(images)
     addDocumentsAction(documents, unreadableCount)

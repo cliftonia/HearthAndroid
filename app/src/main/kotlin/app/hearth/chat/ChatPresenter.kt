@@ -357,6 +357,7 @@ class ChatPresenter(
      * draft: it is let go of.
      */
     private fun show(conversation: Conversation) {
+        refuseConsentAction()
         stopAction()
         cancelChatFile()
         if (state.value.isStreaming) leftBookmarks[visit] = state.value.conversation.messages.associate { it.id to it.bookmarkedAt }

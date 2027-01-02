@@ -65,10 +65,10 @@ data class ServerSettings(
     val embeddingModel: String = "",
 ) {
     /** Each address made ready to connect to. `null` while nothing usable has been typed. */
-    val ollamaUrl: String? get() = normalised(ollamaAddress)
-    val searchUrl: String? get() = normalised(searchAddress)
-    val speechUrl: String? get() = normalised(speechAddress)
-    val imageUrl: String? get() = normalised(imageAddress)
+    val ollamaUrl: String? get() = normalised(ollamaAddress, isPlainAtHome = true)
+    val searchUrl: String? get() = normalised(searchAddress, isPlainAtHome = true)
+    val speechUrl: String? get() = normalised(speechAddress, isPlainAtHome = true)
+    val imageUrl: String? get() = normalised(imageAddress, isPlainAtHome = true)
 
     /** Who the user is, as far as they have said, with the names tidied into names. */
     val profile: UserProfile get() = UserProfile(fullName, nickname)
@@ -81,16 +81,18 @@ data class ServerSettings(
         const val DEFAULT_VOICE = "bf_emma"
 
         /**
-         * Accepts an address typed with or without a scheme. Without one, a machine on the user's own network is taken
-         * to be HTTP, since it seldom has a certificate, and anything else HTTPS. So is a tailnet name, which can have one.
+         * Accepts an address typed with or without a scheme; without one it is taken to be HTTPS.
+         *
+         * @param isPlainAtHome Takes a machine on the user's own network to be HTTP instead, since it seldom has a
+         *   certificate. A tailnet name can have one. Never for an address that a key or a token is sent to.
          */
-        fun normalised(address: String): String? {
+        fun normalised(address: String, isPlainAtHome: Boolean = false): String? {
             val trimmed = address.trim()
             if (trimmed.isEmpty()) return null
             val typed = if ("://" in trimmed) trimmed else "https://$trimmed"
             val host = runCatching { URI(typed).host }.getOrNull()
             if (host.isNullOrEmpty()) return null
-            val isPlain = typed != trimmed && !host.endsWith(".ts.net", ignoreCase = true) &&
+            val isPlain = isPlainAtHome && typed != trimmed && !host.endsWith(".ts.net", ignoreCase = true) &&
                 CloudAddressPolicy.verdict("http://$trimmed") == CloudAddressPolicy.Verdict.PLAIN_LOCAL
             return if (isPlain) "http://$trimmed" else typed
         }

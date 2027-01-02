@@ -80,6 +80,25 @@ class ChatConsentTests {
     }
 
     @Test
+    fun `what is shared into the message, or another chat, takes the question back`() = runTest {
+        val fixture = opened(cloud)
+
+        fixture.subject.sendAction()
+        fixture.subject.receiveSharedAction("Shared", emptyList(), emptyList(), 0)
+        fixture.subject.giveConsentAction()
+        advanceUntilIdle()
+        assertNull(fixture.state.consentRecipient)
+        assertEquals("Hello\nShared", fixture.state.draft)
+
+        fixture.subject.sendAction()
+        fixture.subject.newChatAction()
+        fixture.subject.giveConsentAction()
+        advanceUntilIdle()
+        assertNull(fixture.state.consentRecipient)
+        assertTrue(fixture.requests.isEmpty())
+    }
+
+    @Test
     fun `refusing keeps the message in the composer, and the next send asks again`() = runTest {
         val fixture = opened(cloud)
 
