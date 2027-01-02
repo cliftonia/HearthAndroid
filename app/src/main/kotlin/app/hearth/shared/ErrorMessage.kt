@@ -9,6 +9,8 @@ import app.hearth.R
 fun errorMessage(error: ErrorViewConfiguration): String = when (error.kind) {
     ErrorKind.SERVER_NOT_CONFIGURED -> stringResource(R.string.error_server_not_configured)
     ErrorKind.NO_MODEL -> stringResource(R.string.error_no_model)
+    ErrorKind.NO_MODELS_ON_SERVER -> stringResource(R.string.error_no_models_on_server)
+    ErrorKind.CONSENT_NEEDED -> stringResource(R.string.consent_needed)
     ErrorKind.UNREACHABLE -> stringResource(R.string.error_unreachable)
     ErrorKind.SAVE_FAILED -> stringResource(R.string.error_save_failed)
     ErrorKind.CHANGE_FAILED -> stringResource(R.string.error_change_failed)

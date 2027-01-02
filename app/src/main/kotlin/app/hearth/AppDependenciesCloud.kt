@@ -5,6 +5,7 @@ import android.util.Log
 import app.hearth.domain.CloudProviderDataProvider
 import app.hearth.domain.CloudProviderStore
 import app.hearth.integrations.CloudProviderKeyVault
+import app.hearth.integrations.cloudConsent
 
 // The cloud providers the user has given keys for, as the app itself is made with them.
 
@@ -16,7 +17,7 @@ private const val CLOUD_PROVIDERS_TAG = "CloudProviders"
  */
 internal fun cloudProviders(application: Application): CloudProviderDataProvider {
     val vault = CloudProviderKeyVault(application)
-    return CloudProviderDataProvider.live(application.filesDir, readKey = vault::read, writeKey = vault::write)
+    return CloudProviderDataProvider.live(application.filesDir, cloudConsent(application), readKey = vault::read, writeKey = vault::write)
 }
 
 /** The store of the cloud providers, which is read with the settings as the app starts. */

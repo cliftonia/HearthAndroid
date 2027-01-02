@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
 internal suspend fun ChatPresenter.submit(message: Message, style: ReplyStyle = ReplyStyle.CHAT, onDelta: ((String) -> Unit)? = null) {
     val model = state.value.selectedModel
     if (model == null) {
-        state.update { it.copy(error = ErrorViewConfiguration(ErrorKind.NO_MODEL)) }
+        showNoModelError()
         return
     }
     val conversation = state.value.conversation

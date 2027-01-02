@@ -12,9 +12,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.hearth.BuildConfig
 import app.hearth.R
 import app.hearth.designsystem.HearthCard
 import app.hearth.designsystem.HearthPageRow
@@ -130,6 +132,13 @@ private fun AppearanceGroup(
         )
         HearthSwitchRow(requireUnlockWords(unlockMethod), settings.isLockEnabled, detail = detail, enabled = canLock) { isOn ->
             presenter.lockAction(isOn, authenticate)
+        }
+        if (BuildConfig.PRIVACY_POLICY_URL.isNotEmpty()) {
+            val uriHandler = LocalUriHandler.current
+            RowDivider()
+            HearthPageRow(stringResource(R.string.settings_privacy_policy), stringResource(R.string.settings_privacy_policy_status), {
+                runCatching { uriHandler.openUri(BuildConfig.PRIVACY_POLICY_URL) }
+            })
         }
     }
 }

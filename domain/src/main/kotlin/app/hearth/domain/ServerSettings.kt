@@ -1,5 +1,6 @@
 package app.hearth.domain
 
+import app.hearth.data.CloudAddressPolicy
 import java.net.URI
 import kotlinx.serialization.Serializable
 
@@ -79,13 +80,19 @@ data class ServerSettings(
         /** The voice replies are read in until the user chooses another. */
         const val DEFAULT_VOICE = "bf_emma"
 
-        /** Accepts an address typed with or without a scheme; a bare host is taken to be HTTPS. */
+        /**
+         * Accepts an address typed with or without a scheme. Without one, a machine on the user's own network is taken
+         * to be HTTP, since it seldom has a certificate, and anything else HTTPS. So is a tailnet name, which can have one.
+         */
         fun normalised(address: String): String? {
             val trimmed = address.trim()
             if (trimmed.isEmpty()) return null
-            val withScheme = if ("://" in trimmed) trimmed else "https://$trimmed"
-            val host = runCatching { URI(withScheme).host }.getOrNull()
-            return if (host.isNullOrEmpty()) null else withScheme
+            val typed = if ("://" in trimmed) trimmed else "https://$trimmed"
+            val host = runCatching { URI(typed).host }.getOrNull()
+            if (host.isNullOrEmpty()) return null
+            val isPlain = typed != trimmed && !host.endsWith(".ts.net", ignoreCase = true) &&
+                CloudAddressPolicy.verdict("http://$trimmed") == CloudAddressPolicy.Verdict.PLAIN_LOCAL
+            return if (isPlain) "http://$trimmed" else typed
         }
     }
 }

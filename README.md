@@ -136,10 +136,12 @@ cp local.example.properties local.properties   # then fill it in
 | `hearth.imageAddress` | The ComfyUI server, for pictures (optional) |
 | `hearth.hubAddress` | Your Hearth Hub; it only fills in the Sync page, and sync stays off until you turn it on (optional) |
 | `hearth.defaultModel` | The model the app starts with, by its name on the server (optional) |
+| `hearth.reportAddress` | Who "Report this reply" writes to; a release must have it |
+| `hearth.privacyPolicyUrl` | Your privacy policy, linked in Settings; a release must have it |
 | `hearth.applicationId` | Your own application id, if you sign and publish the app yourself (optional) |
 
 Every address is only where the app starts: all of them can be changed in Settings → Servers, and the app runs
-with none built in, asking for them on first launch. SearXNG needs `json` among its `search.formats`.
+with none built in, asking for them on first launch. A release build never has any: `checkReleaseConfig` fails it otherwise. SearXNG needs `json` among its `search.formats`.
 
 ### Sync with your own hub
 

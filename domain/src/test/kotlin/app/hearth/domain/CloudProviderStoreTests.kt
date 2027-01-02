@@ -370,7 +370,7 @@ class CloudProviderStoreTests {
         val directory = Files.createTempDirectory("cloud-provider").toFile()
         val sealed = mutableMapOf<String, String>()
         val write: (String, String?) -> Unit = { name, key -> if (key == null) sealed.remove(name) else sealed[name] = key }
-        fun provider() = CloudProviderDataProvider.live(directory, readKey = { sealed[it] }, writeKey = write)
+        fun provider() = CloudProviderDataProvider.live(directory, CloudConsent.inMemory(), readKey = { sealed[it] }, writeKey = write)
         val subject = CloudProviderStore(provider()).also { it.load() }
 
         subject.saveCustom("Mine", "http://192.168.1.20:1234/v1", key = SECRET)

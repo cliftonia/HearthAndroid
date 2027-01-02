@@ -8,7 +8,8 @@ import app.hearth.domain.SpeechError
 
 /** The kinds of failure the app can put into words. */
 enum class ErrorKind {
-    SERVER_NOT_CONFIGURED, NO_MODEL, UNREACHABLE, SAVE_FAILED, CHANGE_FAILED, EXPORT_FAILED, SETTINGS_SAVE_FAILED, TASK_CHANGE_FAILED, PROJECT_SAVE_FAILED,
+    SERVER_NOT_CONFIGURED, NO_MODEL, NO_MODELS_ON_SERVER, CONSENT_NEEDED, UNREACHABLE, SAVE_FAILED, CHANGE_FAILED, EXPORT_FAILED,
+    SETTINGS_SAVE_FAILED, TASK_CHANGE_FAILED, PROJECT_SAVE_FAILED,
     SERVER,
     FILES_UNREADABLE, SPEECH_NOT_CONFIGURED, SPEECH_FAILED, DICTATION_DENIED, DICTATION_UNAVAILABLE, CAMERA_DENIED,
     CAMERA_UNAVAILABLE, FILES_UNAVAILABLE,
@@ -42,6 +43,7 @@ data class ErrorViewConfiguration(val kind: ErrorKind, val detail: String = "", 
     companion object {
         /** The failures that the same thing tried again might not meet. */
         private val RETRYABLE = setOf(
+            ErrorKind.NO_MODELS_ON_SERVER,
             ErrorKind.SERVER, ErrorKind.UNREACHABLE, ErrorKind.SERVER_NOT_CONFIGURED, ErrorKind.PICTURE_FAILED, ErrorKind.PICTURE_TIMED_OUT,
             ErrorKind.RESEARCH_SEARCH_FAILED, ErrorKind.RESEARCH_NOTHING_FOUND, ErrorKind.RESEARCH_NOTHING_READABLE, ErrorKind.RESEARCH_NOTHING_RELEVANT,
             // Of a cloud provider's failures, only those that may pass: a key or an address is put right in the settings.
@@ -53,6 +55,7 @@ data class ErrorViewConfiguration(val kind: ErrorKind, val detail: String = "", 
         fun from(error: Throwable): ErrorViewConfiguration = when (error) {
             is ChatError.ServerNotConfigured -> ErrorViewConfiguration(ErrorKind.SERVER_NOT_CONFIGURED)
             is ChatError.NoModelSelected -> ErrorViewConfiguration(ErrorKind.NO_MODEL)
+            is ChatError.ConsentNeeded -> ErrorViewConfiguration(ErrorKind.CONSENT_NEEDED)
             is ChatError.Unreachable -> ErrorViewConfiguration(ErrorKind.UNREACHABLE)
             is ChatError.Server -> ErrorViewConfiguration(ErrorKind.SERVER, error.detail.take(300))
             is ChatError.Cloud -> ErrorViewConfiguration(cloudKind(error.kind))

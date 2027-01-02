@@ -10,11 +10,17 @@ import org.junit.Test
 /** Addresses as the user types them, the sync switch that needs one, and settings saved by an older app. */
 class AddressTests {
     @Test
-    fun `an address is trimmed, a bare host is taken to be HTTPS, and a scheme that was typed is kept`() {
+    fun `an address is trimmed, a bare host is HTTPS unless it is on the user's own network, and a typed scheme is kept`() {
         assertEquals("https://chat.example", ServerSettings.normalised("chat.example"))
         assertEquals("https://chat.example:11434", ServerSettings.normalised("  chat.example:11434 \n"))
         assertEquals("http://chat.example:11434", ServerSettings.normalised("http://chat.example:11434"))
-        assertEquals("https://10.0.0.2", ServerSettings.normalised("10.0.0.2"))
+        assertEquals("http://10.0.0.2", ServerSettings.normalised("10.0.0.2"))
+        assertEquals("http://192.168.1.20:11434", ServerSettings.normalised("192.168.1.20:11434"))
+        assertEquals("http://localhost:11434", ServerSettings.normalised("localhost:11434"))
+        assertEquals("http://my-mac.local:11434", ServerSettings.normalised("my-mac.local:11434"))
+        assertEquals("https://192.168.1.20", ServerSettings.normalised("https://192.168.1.20"))
+        assertEquals("https://server.example.ts.net", ServerSettings.normalised("server.example.ts.net"))
+        assertEquals("https://8.8.8.8:11434", ServerSettings.normalised("8.8.8.8:11434"))
     }
 
     @Test

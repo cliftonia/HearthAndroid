@@ -19,9 +19,31 @@
     <string name="chat_cloud_models">Cloud</string>
     <string name="chat_private">Private chat</string>
     <string name="chat_private_note">This chat uses no memories and adds none.</string>
-    <string name="chat_connect_title">Connect to your server</string>
-    <string name="chat_connect_message">Add the address of your Ollama server to begin.</string>
+    <string name="chat_connect_title">Connect a model</string>
+    <string name="chat_connect_message">Add the address of your own Ollama server, or a key for a cloud provider such as OpenAI. Either one is enough.</string>
     <string name="chat_open_settings">Open Settings</string>
+    <string name="chat_connect_cloud">Use a cloud provider key</string>
+
+    <!-- Asking before a chat is sent to anyone but the user's own server; the placeholder is whom it would go to. -->
+    <string name="consent_title">Send this chat to %1$s?</string>
+    <string name="consent_message">This model does not run on your own server. Your messages, attached files and pictures, and any instructions, memories, project files and search results used in the reply will go to %1$s, under its own terms and privacy policy. Hearth asks once for each service.</string>
+    <string name="consent_allow">Allow</string>
+    <string name="consent_refuse">Not now</string>
+    <string name="consent_server_cloud">Ollama Cloud</string>
+    <string name="consent_needed">You have not yet allowed chats to go to this model\'s service. Type a message to it in a chat, and Hearth will ask.</string>
+
+    <!-- Reporting a reply to the app's maker, by the user's own e-mail. -->
+    <string name="report_reply">Report this reply</string>
+    <string name="report_title">What is wrong with this reply?</string>
+    <string name="report_harmful">Harmful or dangerous</string>
+    <string name="report_hateful">Hateful or harassing</string>
+    <string name="report_sexual">Sexual</string>
+    <string name="report_false">False or misleading</string>
+    <string name="report_other">Something else</string>
+    <string name="report_note">Add a note (optional)</string>
+    <string name="report_footer">Your email app opens with the report and the reply in it. You can read it all before you send it.</string>
+    <string name="report_no_email">No email app could be opened on this phone.</string>
+    <string name="report_continue">Continue</string>
     <string name="chat_follow_ups">Suggested questions</string>
 
     <string name="greet_lets_talk">Let\'s talk.</string>
@@ -189,7 +211,8 @@
     <string name="error_dismiss">Dismiss</string>
     <string name="error_server_not_configured">No server address is set. Add one in Settings.</string>
     <string name="error_no_model">Choose a model first.</string>
-    <string name="error_unreachable">Could not reach the server. Check that your VPN is connected.</string>
+    <string name="error_no_models_on_server">Your server has no models yet. Download one on the server with Ollama, then try again. Or add a cloud provider key in Settings.</string>
+    <string name="error_unreachable">Could not reach the server. Check that it is on, and that you are on its network or VPN.</string>
     <string name="error_save_failed">This chat could not be saved.</string>
     <string name="error_change_failed">That change could not be saved. The chat is as it was.</string>
     <string name="error_export_failed">The file could not be made. The chat is as it was.</string>
@@ -329,7 +352,9 @@
     <string name="settings_off">Off</string>
     <string name="settings_ollama">Chat server (Ollama)</string>
     <string name="settings_search">Web search server (SearXNG)</string>
-    <string name="settings_servers_footer">Only the chat server is required.</string>
+    <string name="settings_servers_footer">Only the chat server is required, and not even that if you use a cloud provider key. For a server at home, an address such as 192.168.1.20:11434 is enough.</string>
+    <string name="settings_privacy_policy">Privacy policy</string>
+    <string name="settings_privacy_policy_status">Opens in your browser</string>
     <string name="settings_instructions_placeholder">For example: answer briefly. I live in Brisbane.</string>
     <string name="settings_follow_ups">Suggest follow-up questions</string>
     <string name="settings_read_pages">Read whole pages, not just snippets</string>

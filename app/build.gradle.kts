@@ -30,13 +30,24 @@ android {
         buildConfigField("String", "DEFAULT_MODEL", quoted("hearth.defaultModel"))
         // Only fills in the Sync page's address; sync itself stays off until it is turned on there.
         buildConfigField("String", "HUB_ADDRESS", quoted("hearth.hubAddress"))
+        // Who reads the reports of replies, and where the privacy policy is. Both are for everyone to see.
+        buildConfigField("String", "REPORT_ADDRESS", quoted("hearth.reportAddress"))
+        buildConfigField("String", "PRIVACY_POLICY_URL", quoted("hearth.privacyPolicyUrl"))
+    }
+
+    buildTypes {
+        // The version for the store starts with no addresses and no model: those of whoever builds it are private.
+        // checkReleaseConfig sees to it.
+        release {
+            listOf("OLLAMA_ADDRESS", "SEARCH_ADDRESS", "SPEECH_ADDRESS", "IMAGE_ADDRESS", "DEFAULT_MODEL", "HUB_ADDRESS")
+                .forEach { buildConfigField("String", it, "\"\"") }
+        }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
 
     buildFeatures {
         compose = true
@@ -63,6 +74,25 @@ kotlin {
         )
     }
 }
+
+// Fails a release that holds anything private from local.properties, or lacks what the store asks for. What is found is
+// named by its key, never shown.
+val checkReleaseConfig = tasks.register("checkReleaseConfig") {
+    group = "verification"
+    description = "Fails when a release build would hold a private address or model, or no report address or privacy policy."
+    dependsOn("generateReleaseBuildConfig")
+    val generated = layout.buildDirectory.dir("generated/source/buildConfig/release")
+    val private = (local.stringPropertyNames().filter { it.startsWith("hearth.") && it.endsWith("Address") } - "hearth.reportAddress" + "hearth.defaultModel")
+        .associateWith { local.getProperty(it, "").substringAfter("://").substringBefore("/").substringBeforeLast(":").ifEmpty { local.getProperty(it, "") } }
+        .filterValues { it.isNotBlank() }
+    val required = listOf("hearth.reportAddress", "hearth.privacyPolicyUrl").filter { local.getProperty(it, "").isBlank() }
+    doLast {
+        val config = generated.get().asFile.walkTopDown().single { it.name == "BuildConfig.java" }.readText()
+        val problems = private.filterValues { it in config }.keys.map { "the release holds the value of $it" } + required.map { "$it is not set" }
+        if (problems.isNotEmpty()) throw GradleException(problems.joinToString("\n", prefix = "This release is not fit for the store:\n"))
+    }
+}
+tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach { dependsOn(checkReleaseConfig) }
 
 dependencies {
     // The app sees the domain only; services and DTOs stay behind it.

@@ -34,7 +34,7 @@ class ChatDataProvider(
         fun live(cloud: CloudProviderDataProvider): ChatDataProvider = live(OllamaService(), cloud)
 
         internal fun live(service: OllamaService, cloud: CloudProviderDataProvider = CloudProviderDataProvider.inMemory()): ChatDataProvider =
-            routed(ChatRouter(server = ollama(service), cloud = cloud.transport, endpoint = cloud::endpoint))
+            routed(ChatRouter(server = ollama(service), cloud = cloud.transport, endpoint = cloud::endpoint, isAllowed = cloud.consent::isGiven))
 
         /** Sends each request by the transport its model is found at. */
         fun routed(router: ChatRouter): ChatDataProvider = ChatDataProvider(

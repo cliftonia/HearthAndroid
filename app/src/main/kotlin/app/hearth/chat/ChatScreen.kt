@@ -90,7 +90,7 @@ fun ChatScreen(
             // What stands in for the messages keeps to the room between the header and the composer.
             val clear = Modifier.padding(top = topPadding, bottom = bottomPadding)
             when {
-                !isConfigured -> Box(clear) { ConnectPrompt(presenter::settingsAction) }
+                !isConfigured -> Box(clear) { ConnectPrompt(presenter::settingsAction, presenter::cloudProvidersAction) }
                 viewModel.conversation.messages.isEmpty() ->
                     Box(clear) { EmptyState(chatGreeting(viewModel.conversation, settings, memories).words(), viewModel.conversation.isPrivate) }
                 else -> MessageList(
@@ -107,6 +107,10 @@ fun ChatScreen(
         banner = { viewModel.error?.let { ErrorBanner(it, presenter::retryAction, presenter::dismissErrorAction) } },
         footer = { ComposerFooter(viewModel, models, settings, presenter, attachments) },
     )
+    val customProvider by modelStore.cloud.custom.collectAsStateWithLifecycle()
+    viewModel.consentRecipient?.let { recipient ->
+        ConsentDialog(recipient, customProvider?.name, presenter::giveConsentAction, presenter::refuseConsentAction)
+    }
 }
 
 /**
@@ -213,9 +217,9 @@ private fun EmptyState(greeting: String, isPrivate: Boolean) {
     }
 }
 
-/** Shown in place of the chat until there is a server to talk to. */
+/** Shown in place of the chat until there is something to talk to: a server of the user's own or a cloud provider, either of which is enough. */
 @Composable
-private fun ConnectPrompt(onOpenSettings: () -> Unit) {
+private fun ConnectPrompt(onOpenSettings: () -> Unit, onCloudProviders: () -> Unit) {
     val colors = HearthTheme.colors
     Column(
         Modifier.fillMaxSize().padding(HearthTheme.spacing.screen),
@@ -225,7 +229,10 @@ private fun ConnectPrompt(onOpenSettings: () -> Unit) {
         HearthMark(HearthTheme.sizes.markM)
         Text(stringResource(R.string.chat_connect_title), style = HearthTheme.type.display, color = colors.ink, textAlign = TextAlign.Center)
         Text(stringResource(R.string.chat_connect_message), color = colors.mute, style = HearthTheme.type.subhead, textAlign = TextAlign.Center)
-        Button(onClick = onOpenSettings) { Text(stringResource(R.string.chat_open_settings)) }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Button(onClick = onOpenSettings) { Text(stringResource(R.string.chat_open_settings)) }
+            TextButton(onClick = onCloudProviders) { Text(stringResource(R.string.chat_connect_cloud)) }
+        }
     }
 }
 

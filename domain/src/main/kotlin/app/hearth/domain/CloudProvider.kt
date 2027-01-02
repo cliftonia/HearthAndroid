@@ -27,7 +27,7 @@ enum class CloudProviderKind(val raw: String, val fixedUrl: String?) {
 /** The one provider whose name and address the user types. Neither is a secret; its key is kept apart, sealed. */
 @Serializable
 data class CustomProvider(val name: String, val address: String) {
-    /** The address made ready to connect to; `null` while nothing usable has been typed. A bare host is taken to be HTTPS. */
+    /** The address made ready to connect to; `null` while nothing usable has been typed. It is read as the servers' addresses are. */
     val url: String? get() = ServerSettings.normalised(address)
 }
 

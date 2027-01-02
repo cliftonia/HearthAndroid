@@ -22,7 +22,9 @@ class ChatRouterTests {
         val cloud = CloudProviderDataProvider(keys, loadCustom = { custom }, saveCustom = {}, transport = { transport(it.raw) })
 
         val subject: ChatDataProvider
-            get() = ChatDataProvider.routed(ChatRouter(server = transport("server"), cloud = cloud.transport, endpoint = cloud::endpoint))
+            get() = ChatDataProvider.routed(
+                ChatRouter(server = transport("server"), cloud = cloud.transport, endpoint = cloud::endpoint, isAllowed = cloud.consent::isGiven),
+            )
 
         private fun transport(name: String) = ChatTransport(
             fetchModels = { emptyList() },

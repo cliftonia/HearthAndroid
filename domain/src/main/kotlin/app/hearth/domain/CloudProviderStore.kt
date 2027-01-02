@@ -88,6 +88,12 @@ class CloudProviderStore(private val provider: CloudProviderDataProvider, privat
         return isChanged
     }
 
+    /** Who must be agreed to before the model is sent anything; `null` when nobody must, or they have been already. */
+    fun consentNeeded(model: ChatModel): CloudRecipientKind? = CloudRecipientKind.of(model)?.takeUnless(provider.consent::isGiven)
+
+    /** The user agrees to have chats sent to the recipient, until its key is removed or everything is erased. */
+    fun allow(recipient: CloudRecipientKind) = provider.consent.give(recipient)
+
     /** Asks every provider that is set up for its models, all at once. With [onlyMissing], only those that have not answered yet. */
     suspend fun refresh(onlyMissing: Boolean = false) = coroutineScope {
         CloudProviderKind.entries
@@ -132,6 +138,7 @@ class CloudProviderStore(private val provider: CloudProviderDataProvider, privat
     /** Forgets a provider's key, and its models with it. */
     suspend fun removeKey(kind: CloudProviderKind) {
         provider.keys.remove(kind)
+        provider.consent.withdraw(CloudRecipientKind.Provider(kind))
         forget(kind)
     }
 
@@ -155,6 +162,8 @@ class CloudProviderStore(private val provider: CloudProviderDataProvider, privat
         val earlier = if ((isMoved || typed != null) && standing != null) readableCustomKey() else null
         if (isMoved) {
             provider.keys.remove(CloudProviderKind.CUSTOM)
+            // What was agreed to was the old address.
+            provider.consent.withdraw(CloudRecipientKind.Provider(CloudProviderKind.CUSTOM))
             hint = null
             update(CloudProviderKind.CUSTOM) { it.copy(keyHint = null) }
         }
@@ -179,6 +188,7 @@ class CloudProviderStore(private val provider: CloudProviderDataProvider, privat
         provider.keys.remove(CloudProviderKind.CUSTOM)
         update(CloudProviderKind.CUSTOM) { it.copy(keyHint = null) }
         provider.saveCustom(null)
+        provider.consent.withdraw(CloudRecipientKind.Provider(CloudProviderKind.CUSTOM))
         customState.value = null
         forget(CloudProviderKind.CUSTOM)
     }
@@ -189,6 +199,7 @@ class CloudProviderStore(private val provider: CloudProviderDataProvider, privat
      */
     suspend fun reset() {
         var first: Exception? = null
+        provider.consent.withdrawAll()
         try {
             provider.keys.removeAll()
         } catch (cancelled: CancellationException) {

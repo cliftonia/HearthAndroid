@@ -1,6 +1,7 @@
 package app.hearth.chat
 
 import app.hearth.domain.AttachedDocument
+import app.hearth.domain.CloudRecipientKind
 import app.hearth.domain.ChatModel
 import app.hearth.domain.Conversation
 import app.hearth.domain.ImageModelKind
@@ -67,6 +68,8 @@ data class ChatViewModel(
     /** The reply being read aloud. */
     val speakingMessageId: MessageId? = null,
     val error: ErrorViewConfiguration? = null,
+    /** Whom the user is being asked to agree to have the chat sent to; `null` while nothing is asked. */
+    val consentRecipient: CloudRecipientKind? = null,
     /** Whether the sheet that shows how much of the cloud plan is used is showing. */
     val isUsagePresented: Boolean = false,
     /** The reply whose versions are set beside each other in the comparison sheet; `null` while the sheet is closed. */

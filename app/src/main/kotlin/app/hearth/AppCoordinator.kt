@@ -23,6 +23,7 @@ import app.hearth.project.ProjectPresenterDelegate
 import app.hearth.projectpicker.ProjectPickerPresenter
 import app.hearth.projectpicker.ProjectPickerPresenterDelegate
 import app.hearth.settings.SettingsPresenterDelegate
+import app.hearth.settings.cloudProvidersAction
 import app.hearth.settings.scheduleTaskAction
 import app.hearth.settings.tasksPageAction
 import app.hearth.shared.UndoPresenter
@@ -275,6 +276,11 @@ class AppCoordinator(
     }
 
     override fun chatPresenterDidRequestSettings() = showSettings()
+
+    override fun chatPresenterDidRequestCloudProviders() {
+        settings.cloudProvidersAction()
+        showSettings()
+    }
 
     override fun chatPresenterDidRequestVoice() = startVoice()
 

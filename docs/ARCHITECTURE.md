@@ -205,6 +205,19 @@ however many pieces it arrives in, and the sentence after it is spoken. In a voi
 new chat does not wait for the chat's name (`submit`): the turn is over when the reply is, so the last sentence is
 said and listening begins again while the name is still being written.
 
+## Searching for news
+
+A search server's news engines are often out of order, and answer with stories years old. So for a question about the
+news `SearchDataProvider.news` asks the news category and, at the same time, the general web for the last week.
+`NewsSelector` keeps only dated stories of the last two weeks that share a word with the question, and takes one from
+each list in turn. Either may fail; the web at any time is asked only when both found nothing.
+
+## A release build
+
+`release` blanks every server address and the default model, whatever `local.properties` holds. `checkReleaseConfig`
+runs before `assembleRelease` and `bundleRelease`, and fails if a private value is in the generated `BuildConfig`, or
+if there is no address for reports (`ReplyReport.kt`, which opens the user's own e-mail app) or no privacy policy.
+
 ## Cloud providers
 
 Beside the user's own server, a model can be reached at a cloud provider with the user's own key: OpenAI, Google
@@ -226,6 +239,12 @@ Settings, under Servers & sync: Cloud providers (`CloudProvidersPage`), and one 
   the one chosen is not listed (`ChatPresenter.selectAvailableModel`, opening a chat, a new chat, Tidy memories).
   The model wanted is chosen wherever it is listed; when it is not, only a model on the user's own server may stand
   in, and with none no model is chosen and sending says "no model".
+- **Nothing leaves before the user agrees.** `CloudConsent` keeps, on the phone only, which recipients
+  (`CloudRecipientKind`: each provider, and the service behind the server's own cloud models) chats may be sent to.
+  `ChatRouter.route` is the one way to any model, and throws `ChatError.ConsentNeeded` for a recipient not agreed to,
+  whoever asks: a chat, voice, or a request made beside a chat. The chat asks first (`canReach`), before anything is
+  cleared, in `ConsentDialog`, and goes on with what was asked once the user allows it. It is asked once for each
+  recipient, and again after a key is removed, the custom provider moves, or everything is erased.
 - **The keys** are sealed by the phone's keystore, one to a provider (`CloudProviderKeyVault` over `SealedVault`),
   in preferences that are kept out of every backup and device transfer (`CloudKeyStorageTests` reads the manifest
   and the rules). The `domain` sees them only through `CloudKeyVault`, and holds each as an `ApiKey` (`data`), which

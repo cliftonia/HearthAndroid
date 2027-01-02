@@ -43,6 +43,9 @@ import kotlinx.coroutines.launch
 interface ChatPresenterDelegate {
     fun chatPresenterDidRequestDrawer()
     fun chatPresenterDidRequestSettings()
+
+    /** The settings are to be opened at the cloud providers. */
+    fun chatPresenterDidRequestCloudProviders()
     fun chatPresenterDidRequestVoice()
 
     /** A project is to be chosen for the chat. */
@@ -154,6 +157,9 @@ class ChatPresenter(
     /** The making of the open chat's file to share, if one was asked for. It is given up when another chat is opened. */
     internal var chatFileJob: Job? = null
 
+    /** What goes on once the user agrees to have the chat sent to a cloud model's service. */
+    internal var actionAwaitingConsent: (() -> Unit)? = null
+
     /** The failure of the last asking for the models, if it failed: while the banner shows it, retry asks for them again. */
     private var modelRefreshError: ErrorViewConfiguration? = null
 
@@ -169,7 +175,7 @@ class ChatPresenter(
     suspend fun refreshModelsAction() {
         try {
             dependencies.modelStore.refresh(dependencies.settingsStore.settings.value)
-            state.update { it.copy(error = null) }
+            state.update { it.copy(error = noModelsError()) }
             modelRefreshError = null
         } catch (failure: ChatError.ServerNotConfigured) {
             // The empty state invites the user to add a server; no error is shown for it.
@@ -193,6 +199,8 @@ class ChatPresenter(
     fun sendAction() {
         val current = state.value
         if (!current.canSend || current.isStreaming) return
+        // Settled before anything is cleared, so that what was written is still there. A picture needs no chat model.
+        if (!current.isPictureMode && !canReach(current.selectedModel, ::sendAction)) return
         val message = Message(
             role = MessageRole.USER,
             text = current.draft.trim(),
@@ -217,7 +225,7 @@ class ChatPresenter(
 
     /** Sends one of the suggested questions as the next message. */
     fun followUpAction(question: String) {
-        if (state.value.isStreaming) return
+        if (state.value.isStreaming || !canReach(state.value.selectedModel) { followUpAction(question) }) return
         val message = Message(role = MessageRole.USER, text = question, createdAt = now())
         // While research is chosen for the chat, a suggested question is researched like a typed one.
         turnJob = scope.launch { if (isResearchChosen) submitResearch(message) else submit(message) }
@@ -245,11 +253,6 @@ class ChatPresenter(
     suspend fun stopAndWait() {
         turnJob?.cancelAndJoin()
         stopSpeaking()
-    }
-
-    /** Makes a chat that has not yet begun private, or ordinary again. A private chat neither uses nor adds to memory. */
-    fun togglePrivateAction() = state.update {
-        if (it.conversation.messages.isEmpty()) it.copy(conversation = it.conversation.copy(isPrivate = !it.conversation.isPrivate)) else it
     }
 
     /** Repeats what failed: fetching the models if that is what failed or there are none, otherwise the last reply. */
@@ -282,7 +285,7 @@ class ChatPresenter(
             turnJob = scope.launch { submitPicture(asked, previous) }
             return
         }
-        val model = other ?: current.selectedModel ?: return
+        val model = (other ?: current.selectedModel)?.takeIf { canAskAgain(it, other) } ?: return
         // A report is researched again, not answered from what the model already knows.
         val isResearch = previous?.isResearch == true || (previous == null && isResearchChosen)
         state.update { it.copy(conversation = it.conversation.copy(messages = messages)) }

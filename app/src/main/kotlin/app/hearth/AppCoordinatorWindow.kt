@@ -1,6 +1,7 @@
 package app.hearth
 
 import app.hearth.canvas.CanvasLayout
+import app.hearth.chat.canBeginVoice
 import app.hearth.chat.openNotifiedConversationAction
 import app.hearth.chat.receiveSharedAction
 import app.hearth.chat.rereadCloudKeysAction
@@ -84,6 +85,7 @@ fun AppCoordinator.openConversation(id: ConversationId) {
  */
 fun AppCoordinator.startVoice(isFromOutside: Boolean = false) {
     if (settingsStore.settings.value.speechUrl == null) return
+    if (!chat.canBeginVoice { startVoice(isFromOutside) }) return showChat()
     closeCanvas()
     voice.startsMuted = isFromOutside
     chat.stopAction()

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
@@ -60,7 +61,7 @@ internal fun ReplyFooter(
 
 /**
  * What may be done with a finished reply: hear it, copy it, share it, bookmark it, ask for it again, ask another model for it, look
- * back at earlier versions and compare them, and see its sources and its speed. The buttons run on to a second line
+ * back at earlier versions and compare them, see its sources and its speed, and report it. The buttons run on to a second line
  * where one is too narrow for them all.
  *
  * @param isShowingStatistics Whether the line of the reply's speed and size is open; `null` when it has none to show.
@@ -107,7 +108,16 @@ private fun Actions(
                 onClick = onStatistics,
             )
         }
+        ReportButton(message)
     }
+}
+
+/** Reports a reply to the app's maker, as an app that shows what an AI writes must let its users do. */
+@Composable
+private fun ReportButton(message: Message) {
+    var isReporting by rememberSaveable(message.id.raw) { mutableStateOf(false) }
+    HearthIconButton(Icons.Outlined.Flag, stringResource(R.string.report_reply), tint = HearthTheme.colors.mute) { isReporting = true }
+    if (isReporting) ReportReplyDialog(message) { isReporting = false }
 }
 
 /** Read aloud, copy and share, for a reply made of words. */

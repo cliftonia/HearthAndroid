@@ -122,3 +122,8 @@ private fun ChatPresenter.changeChat(id: ConversationId, action: suspend (Conver
         }
     }
 }
+
+/** Makes a chat that has not yet begun private, or ordinary again. A private chat neither uses nor adds to memory. */
+fun ChatPresenter.togglePrivateAction() = state.update {
+    if (it.conversation.messages.isEmpty()) it.copy(conversation = it.conversation.copy(isPrivate = !it.conversation.isPrivate)) else it
+}

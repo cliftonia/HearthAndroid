@@ -68,6 +68,8 @@ class CloudProviderDataProvider(
     /** Keeps the custom provider, or forgets it when given `null`. */
     val saveCustom: suspend (CustomProvider?) -> Unit,
     val transport: (CloudProviderKind) -> ChatTransport,
+    /** Whom the user has agreed to have chats sent to. */
+    val consent: CloudConsent = CloudConsent.inMemory(),
 ) {
     /**
      * Where a provider is asked, and with which key. Throws a [ChatError.Cloud], and so nothing is sent: for a key
@@ -96,7 +98,12 @@ class CloudProviderDataProvider(
          * The real providers. The keys are read and written by the app, which seals them; the custom provider's name
          * and address, which are no secret, are kept as one JSON file in [directory].
          */
-        fun live(directory: File, readKey: (String) -> String?, writeKey: (String, String?) -> Unit): CloudProviderDataProvider {
+        fun live(
+            directory: File,
+            consent: CloudConsent,
+            readKey: (String) -> String?,
+            writeKey: (String, String?) -> Unit,
+        ): CloudProviderDataProvider {
             val store = FileStoreService(directory)
             val transports = CloudProviderKind.entries.associateWith { kind ->
                 if (kind == CloudProviderKind.ANTHROPIC) AnthropicTransport.transport() else OpenAiTransport.transport(kind)
@@ -109,6 +116,7 @@ class CloudProviderDataProvider(
                     if (text == null) store.delete(CUSTOM_FILE_NAME) else store.save(text, CUSTOM_FILE_NAME)
                 },
                 transport = transports::getValue,
+                consent = consent,
             )
         }
 

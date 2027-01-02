@@ -81,18 +81,24 @@ class ChatRouter(
     val cloud: (CloudProviderKind) -> ChatTransport,
     /** Where a provider is asked and with which key. Throws a [ChatError] for one that is not set up or may not be asked. */
     val endpoint: suspend (CloudProviderKind) -> CloudEndpoint,
+    /** Whether the user has agreed to have chats sent to a recipient that is not their own server. */
+    val isAllowed: (CloudRecipientKind) -> Boolean,
 ) {
     /** A transport and where it is to ask. */
     class Route(val transport: ChatTransport, val endpoint: CloudEndpoint)
 
     /**
      * Throws [ChatError.ServerNotConfigured] for a server's model while no address is set, and
-     * [ChatError.NoModelSelected] for a model of a provider this app does not know: neither goes anywhere.
+     * [ChatError.NoModelSelected] for a model of a provider this app does not know, and [ChatError.ConsentNeeded] for
+     * one whose recipient the user has not agreed to: none of them goes anywhere.
      */
-    suspend fun route(model: ChatModel, serverUrl: String?): Route = when (val source = ModelAddress.of(model.id).source) {
-        ModelAddress.Source.Server -> Route(server, CloudEndpoint(serverUrl ?: throw ChatError.ServerNotConfigured))
-        is ModelAddress.Source.Provider -> Route(cloud(source.kind), endpoint(source.kind))
-        is ModelAddress.Source.UnknownProvider -> throw ChatError.NoModelSelected
+    suspend fun route(model: ChatModel, serverUrl: String?): Route {
+        if (CloudRecipientKind.of(model)?.let(isAllowed) == false) throw ChatError.ConsentNeeded
+        return when (val source = ModelAddress.of(model.id).source) {
+            ModelAddress.Source.Server -> Route(server, CloudEndpoint(serverUrl ?: throw ChatError.ServerNotConfigured))
+            is ModelAddress.Source.Provider -> Route(cloud(source.kind), endpoint(source.kind))
+            is ModelAddress.Source.UnknownProvider -> throw ChatError.NoModelSelected
+        }
     }
 }
 

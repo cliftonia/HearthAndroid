@@ -16,6 +16,7 @@ class ChatScheduleTaskTests {
         override fun chatPresenterDidRequestDrawer() = Unit
 
         override fun chatPresenterDidRequestSettings() = Unit
+        override fun chatPresenterDidRequestCloudProviders() = Unit
 
         override fun chatPresenterDidRequestVoice() = Unit
 

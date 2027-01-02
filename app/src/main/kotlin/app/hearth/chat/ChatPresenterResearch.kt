@@ -66,7 +66,7 @@ private fun ChatPresenter.setResearch(isOn: Boolean) {
 internal suspend fun ChatPresenter.submitResearch(message: Message) {
     val model = state.value.selectedModel
     if (model == null) {
-        state.update { it.copy(error = ErrorViewConfiguration(ErrorKind.NO_MODEL)) }
+        showNoModelError()
         return
     }
     val conversation = state.value.conversation

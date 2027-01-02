@@ -19,6 +19,9 @@ sealed class ChatError(message: String) : Exception(message) {
     /** The server answered with a failure; the detail is its own account of it. */
     data class Server(val detail: String) : ChatError(detail)
 
+    /** The model is not on the user's own server, and they have not agreed to have chats sent where it is. */
+    data object ConsentNeeded : ChatError("Sending chats to this model's service has not been agreed to")
+
     /** A cloud provider could not be used. The message names the kind only, never a key or what a provider said. */
     data class Cloud(val kind: CloudFailureKind) : ChatError("A cloud provider could not be used: ${kind.name}")
 }

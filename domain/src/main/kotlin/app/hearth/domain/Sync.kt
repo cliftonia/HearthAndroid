@@ -87,7 +87,7 @@ object SyncClock {
 /** Where the hub is and whether to sync with it. Kept on this device only; the access token is kept apart, sealed. */
 @Serializable
 data class SyncSettings(val hubAddress: String = "", val isEnabled: Boolean = false) {
-    /** The hub's address in usable form; `null` when it is blank or not an address. A bare host is taken to be HTTPS. */
+    /** The hub's address in usable form; `null` when it is blank or not an address. It is read as the servers' addresses are. */
     val hubUrl: String?
         get() = ServerSettings.normalised(hubAddress)
 
