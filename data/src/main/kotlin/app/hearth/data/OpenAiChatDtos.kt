@@ -32,6 +32,10 @@ data class OpenAiChatRequestDto(
     val messages: List<OpenAiMessageDto>,
     /** How hard to think, for a service that takes the field; left out for one that does not. */
     val reasoning: OpenAiReasoningDto? = null,
+    /** Gemini's way of saying the same. */
+    @SerialName("reasoning_effort") val reasoningEffort: String? = null,
+    /** The tools offered, in the form Ollama took from this format. */
+    val tools: List<JsonElement>? = null,
     val stream: Boolean = true,
     @SerialName("stream_options") val streamOptions: OpenAiStreamOptionsDto = OpenAiStreamOptionsDto(),
 )
@@ -106,8 +110,12 @@ data class OpenAiChatChunkDto(
         internal fun delta(json: JsonObject): OpenAiDeltaDto {
             val plain = listOf("reasoning", "reasoning_content").firstNotNullOfOrNull { name -> string(json[name])?.takeIf { it.isNotEmpty() } }
             val detailed = (json["reasoning_details"] as? JsonArray).orEmpty().mapNotNull { string((it as? JsonObject)?.get("text")) }.joinToString("")
-            return OpenAiDeltaDto(content = string(json["content"]), reasoning = plain ?: detailed.ifEmpty { null })
+            return OpenAiDeltaDto(content = string(json["content"]), reasoning = plain ?: detailed.ifEmpty { null }, toolCalls = toolCalls(json))
         }
+
+        private fun toolCalls(json: JsonObject): List<ToolCallPieceDto> = (json["tool_calls"] as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonObject)?.get("function") as? JsonObject }
+            .map { ToolCallPieceDto(string(it["name"]), string(it["arguments"])) }
 
         private fun string(element: JsonElement?): String? = (element as? JsonPrimitive)?.takeIf { it.isString }?.content
 
@@ -117,7 +125,7 @@ data class OpenAiChatChunkDto(
 
 data class OpenAiChoiceDto(val delta: OpenAiDeltaDto?)
 
-data class OpenAiDeltaDto(val content: String? = null, val reasoning: String? = null)
+data class OpenAiDeltaDto(val content: String? = null, val reasoning: String? = null, val toolCalls: List<ToolCallPieceDto> = emptyList())
 
 data class OpenAiUsageDto(val promptTokens: Int?, val completionTokens: Int?)
 

@@ -39,6 +39,9 @@ enum class CloudFailureKind {
 
     /** The provider's rate limit or quota was reached. */
     LIMIT_REACHED,
+
+    /** The account has no credit left, or has reached its spending limit. */
+    OUT_OF_CREDIT,
     MODEL_NOT_FOUND,
 
     /** The provider answered with a failure of its own. */

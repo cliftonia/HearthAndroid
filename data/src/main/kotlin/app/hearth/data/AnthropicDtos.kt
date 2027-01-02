@@ -2,6 +2,7 @@ package app.hearth.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 // Anthropic's Messages API, as far as the app sends and reads it.
 
@@ -14,6 +15,7 @@ data class AnthropicMessagesRequestDto(
     val messages: List<AnthropicMessageDto>,
     val thinking: AnthropicThinkingDto? = null,
     @SerialName("output_config") val outputConfig: AnthropicOutputConfigDto? = null,
+    val tools: List<JsonElement>? = null,
     val stream: Boolean = true,
 )
 
@@ -54,15 +56,26 @@ data class AnthropicStreamEventDto(
     val type: String,
     val message: AnthropicStreamMessageDto? = null,
     val delta: AnthropicDeltaDto? = null,
+    /** What a block that begins is, with the tool's name when it is a tool call. */
+    @SerialName("content_block") val contentBlock: AnthropicBlockStartDto? = null,
     val usage: AnthropicUsageDto? = null,
     val error: AnthropicErrorDto? = null,
 )
 
 @Serializable
+data class AnthropicBlockStartDto(val type: String, val name: String? = null)
+
+@Serializable
 data class AnthropicStreamMessageDto(val usage: AnthropicUsageDto? = null)
 
 @Serializable
-data class AnthropicDeltaDto(val type: String? = null, val text: String? = null, val thinking: String? = null)
+data class AnthropicDeltaDto(
+    val type: String? = null,
+    val text: String? = null,
+    val thinking: String? = null,
+    /** More of a tool call's arguments, which are JSON written as text. */
+    @SerialName("partial_json") val partialJson: String? = null,
+)
 
 @Serializable
 data class AnthropicUsageDto(

@@ -1,5 +1,6 @@
 package app.hearth.domain
 
+import app.hearth.data.CloudAddressError
 import app.hearth.data.HttpError
 import app.hearth.data.SyncChangesDto
 import app.hearth.data.SyncEnvelopeDto
@@ -173,6 +174,7 @@ class SyncInteractor(
             failure is HttpError.Status && failure.code == 401 ->
                 SyncError(if (hasToken) SyncFailureKind.TokenRefused else SyncFailureKind.TokenNeeded)
             failure is HttpError.Status -> SyncError(SyncFailureKind.HubFailed(failure.code))
+            failure is CloudAddressError -> SyncError(SyncFailureKind.AddressRefused)
             failure is IOException -> SyncError(SyncFailureKind.Unreachable)
             else -> SyncError(SyncFailureKind.Unreadable)
         }
@@ -183,6 +185,7 @@ class SyncInteractor(
             is SyncFailureKind.TooLarge -> "too large ($count)"
             SyncFailureKind.NotConfigured -> "not configured"
             SyncFailureKind.Unreachable -> "unreachable"
+            SyncFailureKind.AddressRefused -> "address refused"
             SyncFailureKind.TokenNeeded -> "token needed"
             SyncFailureKind.TokenRefused -> "token refused"
             SyncFailureKind.Unreadable -> "unreadable"

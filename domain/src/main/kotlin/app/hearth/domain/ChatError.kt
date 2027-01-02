@@ -26,6 +26,7 @@ sealed class ChatError(message: String) : Exception(message) {
 /** Gives transport and server failures a domain meaning; anything else passes through untouched. */
 internal fun remapping(error: Throwable): Throwable = when (error) {
     is ChatError -> error
+    is CloudAddressError -> ChatError.Cloud(CloudFailureKind.ADDRESS_REFUSED)
     is HttpError.Server -> ChatError.Server(error.detail)
     is HttpError.Status -> ChatError.Server(if (error.body.isEmpty()) "HTTP ${error.code}" else "HTTP ${error.code}: ${error.body}")
     is IOException -> ChatError.Unreachable
@@ -51,7 +52,8 @@ internal fun cloudRemapping(error: Throwable): Throwable = when (error) {
     is ChatError, is CancellationException -> error
     is CloudAddressError -> ChatError.Cloud(CloudFailureKind.ADDRESS_REFUSED)
     is HttpError.Status -> if (error.refusesKey) ChatError.Cloud(CloudFailureKind.KEY_REJECTED) else when (error.code) {
-        402, 429 -> ChatError.Cloud(CloudFailureKind.LIMIT_REACHED)
+        402 -> ChatError.Cloud(CloudFailureKind.OUT_OF_CREDIT)
+        429 -> ChatError.Cloud(CloudFailureKind.LIMIT_REACHED)
         404 -> ChatError.Cloud(CloudFailureKind.MODEL_NOT_FOUND)
         in 500..599 -> ChatError.Cloud(CloudFailureKind.PROVIDER_TROUBLE)
         else -> ChatError.Server(error.body.ifEmpty { "HTTP ${error.code}" })

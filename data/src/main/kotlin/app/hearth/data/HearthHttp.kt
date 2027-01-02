@@ -7,6 +7,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -25,11 +26,22 @@ sealed class HttpError(message: String) : IOException(message) {
 
 /** What every service shares: one HTTP client, so connections are reused, and the way addresses are put together. */
 object HearthHttp {
-    /** Timeouts long enough for a model that must first be loaded into memory. */
+    /**
+     * Timeouts long enough for a model that must first be loaded into memory. Every address is held to
+     * [CloudAddressPolicy]: before anything is connected to, and again at every hop of a redirect.
+     */
     internal val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(300, TimeUnit.SECONDS)
+        .addInterceptor(::allowed)
+        .addNetworkInterceptor(::allowed)
         .build()
+
+    /** Sends the request on, or throws [CloudAddressError] for an address that may not be talked to. */
+    private fun allowed(chain: Interceptor.Chain): Response {
+        if (CloudAddressPolicy.verdict(chain.request().url) == CloudAddressPolicy.Verdict.REFUSED) throw CloudAddressError()
+        return chain.proceed(chain.request())
+    }
 
     internal val jsonMediaType = "application/json".toMediaType()
 

@@ -134,11 +134,6 @@ class ChatDataProvider(
          * many tokens of conversation to ask the server to make room for; `null` leaves the server to its own size.
          */
         internal fun requestDto(request: ChatRequest, stream: Boolean, room: Int? = null): OllamaChatRequestDto {
-            val canUseTools = request.model.canUseTools
-            val tools = buildList {
-                if (canUseTools && request.isWebSearchOffered) add(OllamaTools.webSearch)
-                if (canUseTools && request.isMemoryOffered) addAll(OllamaTools.memory)
-            }
             val think = when {
                 !request.model.canThink -> null
                 request.thinking == ThinkingLevel.OFF -> OllamaTools.thinkSwitch(false)
@@ -149,7 +144,7 @@ class ChatDataProvider(
                 messages = request.messages.map(::messageDto),
                 stream = stream,
                 think = think,
-                tools = tools.ifEmpty { null },
+                tools = request.tools,
                 options = room?.let(::OllamaOptionsDto),
             )
         }
@@ -171,7 +166,7 @@ class ChatDataProvider(
         }
 
         /** A memory change written back as the tool call the model made to ask for it. */
-        private fun toolCall(request: MemoryRequest): OllamaToolCallDto = when (request) {
+        internal fun toolCall(request: MemoryRequest): OllamaToolCallDto = when (request) {
             is MemoryRequest.Save -> OllamaToolCallDto(OllamaToolFunctionDto(OllamaTools.SAVE_MEMORY, OllamaToolArgumentsDto(text = request.text)))
             is MemoryRequest.Update -> OllamaToolCallDto(
                 OllamaToolFunctionDto(OllamaTools.UPDATE_MEMORY, OllamaToolArgumentsDto(text = request.text, id = request.id.raw)),

@@ -178,6 +178,7 @@ private fun syncStatusWords(status: SyncStatusKind): String = when (status) {
 private fun syncFailureWords(failure: SyncFailureKind): String = when (failure) {
     SyncFailureKind.NotConfigured -> stringResource(R.string.sync_failed_not_configured)
     SyncFailureKind.Unreachable -> stringResource(R.string.sync_failed_unreachable)
+    SyncFailureKind.AddressRefused -> stringResource(R.string.cloud_failure_address_refused)
     SyncFailureKind.TokenNeeded -> stringResource(R.string.sync_failed_token_needed)
     SyncFailureKind.TokenRefused -> stringResource(R.string.sync_failed_token_refused)
     SyncFailureKind.Unreadable -> stringResource(R.string.sync_failed_unreadable)

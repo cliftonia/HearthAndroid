@@ -39,7 +39,8 @@ data class ChatModel(
         }
 
     companion object {
-        /** A model of which only the name is known: it may be sent pictures, and nothing is claimed for it. */
-        fun undescribed(id: ModelId) = ChatModel(id, canSee = true, isUndescribed = true)
+        /** A model listed by its name alone: it may be sent pictures, and is said to think or call tools only where that is known. */
+        fun undescribed(id: ModelId, canThink: Boolean = false, canUseTools: Boolean = false) =
+            ChatModel(id, canThink = canThink, canSee = true, canUseTools = canUseTools, isUndescribed = true)
     }
 }

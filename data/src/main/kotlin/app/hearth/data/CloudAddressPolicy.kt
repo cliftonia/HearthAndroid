@@ -5,11 +5,11 @@ import java.net.InetAddress
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/** An address a key may not be sent to: plain HTTP out on the internet, or no web address at all. */
+/** An address nothing may be sent to: plain HTTP out on the internet, or no web address at all. */
 class CloudAddressError : IOException("The address is refused")
 
 /**
- * Decides which addresses a cloud provider's key and the user's messages may be sent to.
+ * Decides which addresses the app may talk to: the user's own servers, and where a cloud provider's key is sent.
  *
  * HTTPS goes anywhere. Plain HTTP goes only to this device and the user's own network, where nothing else carries
  * the request: loopback, private, link-local and carrier-shared addresses, a machine's one-word name, and names

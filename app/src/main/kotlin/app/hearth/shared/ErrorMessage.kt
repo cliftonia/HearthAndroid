@@ -42,6 +42,7 @@ fun errorMessage(error: ErrorViewConfiguration): String = when (error.kind) {
     ErrorKind.CLOUD_NOT_SET_UP -> stringResource(R.string.cloud_failure_not_set_up)
     ErrorKind.CLOUD_KEY_REJECTED -> stringResource(R.string.cloud_failure_key_rejected)
     ErrorKind.CLOUD_LIMIT_REACHED -> stringResource(R.string.cloud_failure_limit_reached)
+    ErrorKind.CLOUD_OUT_OF_CREDIT -> stringResource(R.string.cloud_failure_out_of_credit)
     ErrorKind.CLOUD_MODEL_NOT_FOUND -> stringResource(R.string.cloud_failure_model_not_found)
     ErrorKind.CLOUD_PROVIDER_TROUBLE -> stringResource(R.string.cloud_failure_provider_trouble)
     ErrorKind.CLOUD_ADDRESS_REFUSED -> stringResource(R.string.cloud_failure_address_refused)

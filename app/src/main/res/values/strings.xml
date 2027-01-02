@@ -895,6 +895,7 @@
     <string name="cloud_failure_not_set_up">This model\'s provider is not set up. Add its key in Settings, under Cloud providers.</string>
     <string name="cloud_failure_key_rejected">The provider rejected the key. Check it in Settings, under Cloud providers.</string>
     <string name="cloud_failure_limit_reached">The provider\'s rate limit or quota was reached. Try again later, or check your plan with the provider.</string>
+    <string name="cloud_failure_out_of_credit">No API credit left, or spending limit reached. Add credit on the provider\'s website; a ChatGPT subscription does not count.</string>
     <string name="cloud_failure_model_not_found">The provider does not have this model, or your key cannot use it. Choose another model.</string>
     <string name="cloud_failure_provider_trouble">The provider had a problem of its own. Try again in a moment.</string>
     <string name="cloud_failure_address_refused">The address must use HTTPS, unless it is on your own network.</string>

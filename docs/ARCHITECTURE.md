@@ -49,7 +49,7 @@ domain/src/main/kotlin/app/hearth/domain/
 ├── Conversation.kt, Message.kt, Project.kt, ScheduledTask.kt, UserProfile.kt, ReplyVersion.kt, ImageModel.kt, VoiceCamera.kt, …   Models, one concept a file
 ├── ChatInteractor.kt, ResearchInteractor.kt, SpeechInteractor.kt, ImageInteractor.kt, ProjectInteractor.kt, EraseInteractor.kt, SyncInteractor.kt   Business logic
 ├── ConversationStore.kt, ProjectStore.kt, MemoryStore.kt, TaskStore.kt, ProfileStore.kt, ModelStore.kt, SettingsStore.kt, SyncStore.kt, CloudUsageStore.kt   Shared state
-├── CloudProvider.kt, ModelAddress.kt, ChatTransport.kt, ChatTransportOpenAi.kt, ChatTransportAnthropic.kt, CloudProviderDataProvider.kt, CloudProviderStore.kt   Cloud providers: the kinds, a model's address, the transports, the keys, how each stands
+├── CloudProvider.kt, ModelAddress.kt, ChatTransport.kt, ChatTransportOpenAi.kt, ChatTransportOpenAiResponses.kt, ChatTransportAnthropic.kt, CloudTools.kt, CloudEffort.kt, CloudProviderDataProvider.kt, CloudProviderStore.kt   Cloud providers: the kinds, a model's address, the transports, the keys, how each stands
 ├── ModelFallbackRule.kt, SideRequestRule.kt, ModelGrouper.kt, ModelNamer.kt        Which model stands in, who answers the short requests, how models are grouped and named
 ├── SavedDataLoader.kt                                                             Reads the chats, projects, memories and tasks at launch
 ├── Sync.kt, SyncJournal.kt, SyncMapping.kt, SyncPlanner.kt, SyncDataProvider.kt    Sync: its models, the journal, the wire mapping, the decisions
@@ -70,7 +70,7 @@ domain/src/main/kotlin/app/hearth/domain/
 data/src/main/kotlin/app/hearth/data/
 ├── OllamaService.kt, SearchService.kt, SpeechService.kt, ImageService.kt, …       One service per server
 ├── OllamaDtos.kt, OllamaTools.kt, ComfyDtos.kt, ImageGraph.kt, SyncDtos.kt         What goes over the wire
-├── OpenAiChatService.kt, AnthropicService.kt, OpenAiChatDtos.kt, AnthropicDtos.kt   The cloud providers: their two kinds of request and answer
+├── OpenAiChatService.kt, AnthropicService.kt, OpenAiChatDtos.kt, OpenAiResponsesDtos.kt, AnthropicDtos.kt   The cloud providers: their three kinds of request and answer
 ├── ApiKey.kt, ChatEndpoint.kt, CloudHttp.kt, CloudAddressPolicy.kt                 A provider's key, where it is sent, the client it is sent with, and where plain HTTP may go
 ├── SyncService.kt, SyncWire.kt, WireTime.kt                                        The hub: its requests, raw JSON and unknown fields, its times
 └── FileStoreService.kt, HearthHttp.kt, HearthJson.kt, PageAddressPolicy.kt         Plumbing
@@ -241,9 +241,10 @@ Settings, under Servers & sync: Cloud providers (`CloudProvidersPage`), and one 
   is HTTPS or refused, and nothing is sent to an address that is refused. A host the platform would read as a
   number (hex, octal, one to four parts) is judged as the address it stands for, and the request is made to that
   address written out, so that what was judged is what is reached. An IPv4 address carried in IPv6 is judged as
-  IPv4, and a URL with a user name or password is refused. `network_security_config.xml` permits plain HTTP to any
-  host, as the user's own servers have always needed, so it blocks nothing this rule allows; the rule itself is
-  what keeps a key off a plain connection.
+  IPv4, and a URL with a user name or password is refused. The user's own servers are held to the same rule: the
+  one web client (`HearthHttp.client`) checks every request before it connects, and every hop of a redirect.
+  `network_security_config.xml` cannot name a range of addresses, so it permits plain HTTP to any host; the rule
+  itself is what keeps a key, a hub's token or a message off a plain connection on the internet.
 - **The custom provider** keeps its name and address in `cloud-provider.json` in the app's files, and its key in
   the keystore. All three are checked together and saved together (`CloudProviderStore.saveCustom`). A key found
   where there was no custom provider is forgotten, as is the key when the scheme, host or port changes.
@@ -254,8 +255,16 @@ Settings, under Servers & sync: Cloud providers (`CloudProvidersPage`), and one 
   main thread, and it knows of no key until `load()`, which the coordinator calls with the settings.
   `ModelStore.models` is the server's models followed by the providers'. The lists are asked for when the Cloud
   providers page opens and by Test; the chat asks only providers that have not answered yet.
-- **What a cloud model is not given.** No tools: the request DTOs have no field for them. Scheduled tasks are
-  offered the server's models only (`TaskModels`).
+- **Tools** (`CloudTools.kt`). A provider's model known to call tools (`ChatModel.canUseTools`) is offered the same
+  ones as a server's: it searches by itself and keeps memories, under the same rules. Known are OpenAI's, Gemini's
+  and Anthropic's own, and those OpenRouter lists so. The custom provider's are not, and keep the search toggle.
+  OpenAI is asked through its Responses API (`OpenAiResponsesTransport`), since its newest models call no tools
+  through chat completions. A result goes back in plain words as the user's message, saying that the user did not
+  write it, and not as each provider's own signed form of call and result.
+- **Effort.** OpenRouter's and Anthropic's lists say which models think. OpenAI's and Gemini's do not, so
+  `CloudEffort` knows them by name, and which levels each family takes: one it lacks is refused. Off is sent as
+  `none` where a model can stop, and as the least level it has where it cannot.
+- **What a cloud model is not given.** Scheduled tasks are offered the server's models only (`TaskModels`).
 - **Side requests** (a title, follow-up questions, a summary, Learn from this chat, Tidy memories) follow
   `SideRequestRule` (`ChatPresenter.sideRequestModel`, `MemoryTidier`): to a model on the user's server when one is
   set, one the server runs itself before one it passes on (`:cloud`), and to the cloud model only when no chat

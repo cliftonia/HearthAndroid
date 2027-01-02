@@ -24,7 +24,23 @@ class OpenAiChatService internal constructor(private val client: OkHttpClient) {
         check = { chunk -> chunk.error?.let { throw CloudHttp.failure(it.message, it.code, endpoint.key) } },
     )
 
+    /** The reply as OpenAI's own Responses API writes it. Cancelling the collector closes the connection. */
+    fun streamResponse(endpoint: ChatEndpoint, request: OpenAiResponsesRequestDto): Flow<OpenAiResponsesEventDto> = client.cloudEvents(
+        key = endpoint.key,
+        request = { endpoint.request("responses", headers = headers(endpoint), body = hearthJson.encodeToString(request)) },
+        decode = OpenAiResponsesEventDto::fromJson,
+        check = { event ->
+            if (event.type == "error" || event.type == "response.failed") {
+                throw CloudHttp.failure(event.error?.message, event.error?.code?.let(::status), endpoint.key)
+            }
+        },
+    )
+
     internal companion object {
+        /** The status a failure named inside a stream stands for; `null` for one that only its message explains. */
+        private fun status(code: String): Int? =
+            if (CloudHttp.saysOutOfCredit(listOf(code))) 402 else mapOf("rate_limit_exceeded" to 429, "slow_down" to 429, "server_error" to 500)[code]
+
         fun modelsRequest(endpoint: ChatEndpoint): Request = endpoint.request("models", headers = headers(endpoint))
 
         fun chatRequest(endpoint: ChatEndpoint, body: OpenAiChatRequestDto): Request =

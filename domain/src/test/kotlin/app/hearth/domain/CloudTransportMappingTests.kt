@@ -44,6 +44,9 @@ class CloudTransportMappingTests {
         PromptMessage(PromptRole.USER, "And this?"),
     )
 
+    /** The search's results as a provider is sent them. */
+    private val searchResult = "This is the result of your web_search call. The user did not write it.\n\nSearch results"
+
     private fun request(
         provider: CloudProviderKind,
         name: String = "model-1",
@@ -68,7 +71,7 @@ class CloudTransportMappingTests {
                 OpenAiMessageDto("system", "The user is Sam."),
                 OpenAiMessageDto("user", "What is this?", imagesBase64 = listOf("QUJD")),
                 OpenAiMessageDto("assistant", "A cat."),
-                OpenAiMessageDto("user", "Search results"),
+                OpenAiMessageDto("user", searchResult),
                 OpenAiMessageDto("user", "And this?"),
             ),
             body.messages,
@@ -130,6 +133,23 @@ class CloudTransportMappingTests {
     }
 
     @Test
+    fun `a model's dated copy is listed only where the model itself is not`() {
+        val listed = listOf("gpt-x", "gpt-x-2026-03-05", "gpt-x-mini-2026-03-17", "gpt-x-0613").map { OpenAiModelDto(id = it) }
+
+        assertEquals(listOf("gpt-x", "gpt-x-mini-2026-03-17", "gpt-x-0613"), OpenAiTransport.withoutSnapshots(listed).map { it.id })
+    }
+
+    @Test
+    fun `models that write code for a tool or are only spoken to are left out where names are all there is`() {
+        val names = listOf("gpt-x-pro", "gpt-x-codex", "gpt-live-1", "gpt-x-alive")
+
+        assertEquals(listOf("gpt-x-pro", "gpt-x-alive"), names.filter { OpenAiTransport.chatModel(OpenAiModelDto(id = it), CloudProviderKind.OPENAI) != null })
+        val others = listOf("models/gemini-live-x", "gemini-nano-banana-x", "deep-research-x", "antigravity-x")
+        assertTrue(others.all { OpenAiTransport.chatModel(OpenAiModelDto(id = it), CloudProviderKind.GEMINI) == null })
+        assertTrue(OpenAiTransport.chatModel(OpenAiModelDto(id = "my-codex"), CloudProviderKind.CUSTOM) != null)
+    }
+
+    @Test
     fun `the models a provider lists are kept if they can chat, under the provider's name`() {
         val named = listOf("gpt-x", "text-embedding-3", "whisper-1", "gpt-image-2", "tts-1", "omni-moderation", "gpt-x-realtime", "o9-mini")
         val seeing = OpenAiArchitectureDto(inputModalities = listOf("text", "image"), outputModalities = listOf("text"))
@@ -142,15 +162,15 @@ class CloudTransportMappingTests {
 
         assertEquals(listOf("openai::gpt-x", "openai::o9-mini"), openAi.map { it.id.raw })
         // No tool is ever offered to a provider's model, so none is said to use them.
-        assertTrue(openAi.all { it.canSee && !it.canThink && !it.canUseTools && !it.isCloud })
+        assertTrue(openAi.all { it.canSee && it.canUseTools && !it.isCloud })
         assertEquals("gemini::gemini-x-flash", gemini?.id?.raw)
         assertNull(OpenAiTransport.chatModel(OpenAiModelDto(id = "models/embedding-001"), CloudProviderKind.GEMINI))
         assertEquals(
-            ChatModel(ModelId("openrouter::vendor/thinker"), canThink = true, canSee = true),
+            ChatModel(ModelId("openrouter::vendor/thinker"), canThink = true, canSee = true, canUseTools = true),
             router(OpenAiModelDto(id = "vendor/thinker", architecture = seeing, supportedParameters = listOf("reasoning", "tools"))),
         )
         assertEquals(
-            ChatModel(ModelId("openrouter::vendor/plain")),
+            ChatModel(ModelId("openrouter::vendor/plain"), canUseTools = true),
             router(OpenAiModelDto(id = "vendor/plain", architecture = reading, supportedParameters = listOf("tools"))),
         )
         assertNull(router(OpenAiModelDto(id = "vendor/painter", architecture = drawing)))
@@ -173,7 +193,7 @@ class CloudTransportMappingTests {
             listOf(
                 AnthropicMessageDto("user", listOf(AnthropicContentBlockDto.imageJpeg("QUJD"), AnthropicContentBlockDto.text("What is this?"))),
                 AnthropicMessageDto("assistant", listOf(AnthropicContentBlockDto.text("A cat."))),
-                AnthropicMessageDto("user", listOf(AnthropicContentBlockDto.text("Search results"))),
+                AnthropicMessageDto("user", listOf(AnthropicContentBlockDto.text(searchResult))),
                 AnthropicMessageDto("user", listOf(AnthropicContentBlockDto.text("And this?"))),
             ),
             body.messages,
@@ -230,8 +250,8 @@ class CloudTransportMappingTests {
         assertEquals(expected, AnthropicModelTraits.of(newer))
         assertEquals(AnthropicModelTraits(thinking = AnthropicModelTraits.ThinkingKind.BUDGET), AnthropicModelTraits.of(older))
         assertEquals(AnthropicModelTraits(), AnthropicModelTraits.of(AnthropicModelDto(id = "model-plain")))
-        assertEquals(ChatModel(ModelId("anthropic::model-x"), canThink = true, canSee = true), AnthropicTransport.chatModel(newer))
-        assertEquals(ChatModel(ModelId("anthropic::model-old"), canThink = true, canSee = false), AnthropicTransport.chatModel(older))
+        assertEquals(ChatModel(ModelId("anthropic::model-x"), canThink = true, canSee = true, canUseTools = true), AnthropicTransport.chatModel(newer))
+        assertEquals(ChatModel(ModelId("anthropic::model-old"), canThink = true, canSee = false, canUseTools = true), AnthropicTransport.chatModel(older))
     }
 
     @Test
@@ -270,7 +290,7 @@ class CloudTransportMappingTests {
     fun `a status the app has words for becomes that failure`() {
         val statuses = mapOf(
             401 to CloudFailureKind.KEY_REJECTED, 403 to CloudFailureKind.KEY_REJECTED, 429 to CloudFailureKind.LIMIT_REACHED,
-            402 to CloudFailureKind.LIMIT_REACHED, 404 to CloudFailureKind.MODEL_NOT_FOUND, 500 to CloudFailureKind.PROVIDER_TROUBLE,
+            402 to CloudFailureKind.OUT_OF_CREDIT, 404 to CloudFailureKind.MODEL_NOT_FOUND, 500 to CloudFailureKind.PROVIDER_TROUBLE,
             503 to CloudFailureKind.PROVIDER_TROUBLE, 529 to CloudFailureKind.PROVIDER_TROUBLE,
         )
 
@@ -306,6 +326,7 @@ class CloudTransportMappingTests {
         assertEquals(unreachable, cloudRemapping(IOException("reset")))
         assertEquals(unreachable, cloudRemapping(HttpError.InvalidResponse()))
         assertEquals(ChatError.Cloud(CloudFailureKind.ADDRESS_REFUSED), cloudRemapping(CloudAddressError()))
+        assertEquals(ChatError.Cloud(CloudFailureKind.ADDRESS_REFUSED), remapping(CloudAddressError()))
         assertEquals(ChatError.Cloud(CloudFailureKind.KEY_REJECTED), cloudRemapping(ChatError.Cloud(CloudFailureKind.KEY_REJECTED)))
         assertSame(stopped, cloudRemapping(stopped))
     }

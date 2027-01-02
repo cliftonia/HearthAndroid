@@ -74,7 +74,7 @@ class CloudTransportLoopbackTests {
         // Thinking is off and the model must think: no `reasoning` is sent. Asked to think a little, it is told so.
         assertFalse("\"reasoning\"" in asked[1].body)
         assertTrue("\"reasoning\":{\"effort\":\"low\"}" in asked[2].body)
-        // No tool is offered to a provider's model, whatever the turn would offer one of the server's.
+        // No tool is offered to a model its list does not say can call one, whatever the turn would offer.
         assertFalse(asked.any { "\"tools\"" in it.body })
         assertTrue("\"model\":\"vendor/thinker\"" in asked[1].body)
     }
@@ -132,7 +132,7 @@ class CloudTransportLoopbackTests {
         val model = subject.fetchModels(endpoint).single()
         val deltas = subject.streamChat(endpoint, ChatRequest(model, messages, ThinkingLevel.HIGH, isWebSearchOffered = true)).toList()
 
-        assertEquals(ChatModel(ModelId("anthropic::model-x"), canThink = true, canSee = true), model)
+        assertEquals(ChatModel(ModelId("anthropic::model-x"), canThink = true, canSee = true, canUseTools = true), model)
         assertEquals(200_000, subject.contextLimit(endpoint, model))
         val statistics = ReplyStatistics(outputTokens = 7, generationSeconds = 0.0, promptTokens = 25)
         assertEquals(listOf(ChatDelta.Thinking("Hm"), ChatDelta.Text("Hi"), ChatDelta.Statistics(statistics)), deltas)
@@ -141,7 +141,7 @@ class CloudTransportLoopbackTests {
         val sent = asked.last().body
         assertTrue("\"system\":\"Be brief.\"" in sent && "\"max_tokens\":32000" in sent && "\"model\":\"model-x\"" in sent)
         assertTrue("\"thinking\":{\"type\":\"adaptive\",\"display\":\"summarized\"}" in sent && "\"output_config\":{\"effort\":\"high\"}" in sent)
-        assertFalse("\"tools\"" in sent)
+        assertTrue("\"name\":\"web_search\"" in sent && "save_memory" !in sent)
     }
 
     private companion object {

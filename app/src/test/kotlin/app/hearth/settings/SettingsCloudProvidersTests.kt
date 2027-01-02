@@ -197,6 +197,7 @@ class SettingsCloudProvidersTests {
             CloudFailureKind.NOT_SET_UP to (ErrorKind.CLOUD_NOT_SET_UP to false),
             CloudFailureKind.KEY_REJECTED to (ErrorKind.CLOUD_KEY_REJECTED to false),
             CloudFailureKind.LIMIT_REACHED to (ErrorKind.CLOUD_LIMIT_REACHED to true),
+            CloudFailureKind.OUT_OF_CREDIT to (ErrorKind.CLOUD_OUT_OF_CREDIT to true),
             CloudFailureKind.MODEL_NOT_FOUND to (ErrorKind.CLOUD_MODEL_NOT_FOUND to false),
             CloudFailureKind.PROVIDER_TROUBLE to (ErrorKind.CLOUD_PROVIDER_TROUBLE to true),
             CloudFailureKind.ADDRESS_REFUSED to (ErrorKind.CLOUD_ADDRESS_REFUSED to false),

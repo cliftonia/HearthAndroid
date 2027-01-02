@@ -106,8 +106,29 @@ internal object CloudHttp {
     /** The same client with a short wait, for a question that needs no model to answer it. */
     fun quick(client: OkHttpClient): OkHttpClient = client.newBuilder().readTimeout(30, TimeUnit.SECONDS).build()
 
-    /** A refusal with the status it came with, in the service's own words, without the key. */
-    fun failure(code: Int, body: String, key: ApiKey?): HttpError = HttpError.Status(code, message(body, key))
+    /**
+     * A refusal with the status it came with, in the service's own words, without the key.
+     *
+     * OpenAI answers an account with no credit as it does one that asks too often, with a 429, and tells them apart in
+     * the body alone. Want of credit is given the status that means it, 402, as other providers give it.
+     */
+    fun failure(code: Int, body: String, key: ApiKey?): HttpError {
+        val answer = answer(body)
+        val error = answer?.get("error") as? JsonObject
+        val isOutOfCredit = code == 429 && saysOutOfCredit(listOfNotNull(text(error?.get("code")), text(error?.get("type"))))
+        return HttpError.Status(if (isOutOfCredit) 402 else code, message(answer, body, key))
+    }
+
+    /** Whether the names a refusal goes by say it is for want of credit, or for a spending limit the account has reached. */
+    fun saysOutOfCredit(marks: List<String>): Boolean = marks.any { mark ->
+        listOf("insufficient_quota", "credit_balance", "spend_limit", "usage_limit").any { it in mark }
+    }
+
+    /** A service's answer as an object; some put the whole of it in a list. */
+    private fun answer(body: String): JsonObject? {
+        val json = runCatching { hearthJson.decodeFromString(JsonElement.serializer(), body) }.getOrNull()
+        return json as? JsonObject ?: (json as? JsonArray)?.firstOrNull() as? JsonObject
+    }
 
     /**
      * A failure a service reported inside a stream it had begun. One that gives a status of refusal is that status;
@@ -122,9 +143,7 @@ internal object CloudHttp {
     fun clue(response: Response): String = runCatching { response.peekBody(CLUE_LENGTH).string() }.getOrDefault("")
 
     /** What the service said went wrong, wherever in its answer it said it; failing that the answer itself. */
-    private fun message(body: String, key: ApiKey?): String {
-        val json = runCatching { hearthJson.decodeFromString(JsonElement.serializer(), body) }.getOrNull()
-        val answer = json as? JsonObject ?: (json as? JsonArray)?.firstOrNull() as? JsonObject
+    private fun message(answer: JsonObject?, body: String, key: ApiKey?): String {
         val error = answer?.get("error")
         val message = text((error as? JsonObject)?.get("message")) ?: text(error) ?: text(answer?.get("message")) ?: body
         return (key?.scrubbing(message) ?: message).take(BODY_CLUE_LENGTH)

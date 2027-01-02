@@ -1,5 +1,6 @@
 package app.hearth.domain
 
+import app.hearth.data.CloudAddressError
 import app.hearth.data.HttpError
 import java.io.IOException
 import java.util.UUID
@@ -362,6 +363,8 @@ class SyncInteractorTests {
         assertEquals(SyncFailureKind.HubFailed(500), assertFailsWith<SyncError> { device.syncNow() }.failure)
         hub.failure = IOException("refused")
         assertEquals(SyncFailureKind.Unreachable, assertFailsWith<SyncError> { device.syncNow() }.failure)
+        hub.failure = CloudAddressError()
+        assertEquals(SyncFailureKind.AddressRefused, assertFailsWith<SyncError> { device.syncNow() }.failure)
         hub.failure = null
         device.syncNow()
         assertEquals("hub-one", device.sync.journal.hubId)

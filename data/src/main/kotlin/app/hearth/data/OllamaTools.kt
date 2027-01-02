@@ -1,9 +1,11 @@
 package app.hearth.data
 
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
@@ -52,6 +54,20 @@ object OllamaTools {
         ),
         stringTool(DELETE_MEMORY, "Forget a saved memory.", mapOf("id" to "The id of the memory, such as m3")),
     )
+
+    /**
+     * A tool as OpenAI's Responses API takes it: what is under `function`, beside the type. It is said outright not to
+     * be strict, since the API otherwise takes every argument to be required.
+     */
+    fun forResponses(tool: JsonElement): JsonElement = JsonObject(
+        mapOf("type" to JsonPrimitive("function"), "strict" to JsonPrimitive(false)) + tool.jsonObject.getValue("function").jsonObject,
+    )
+
+    /** A tool as Anthropic's API takes it, which has its own name for the arguments. */
+    fun forAnthropic(tool: JsonElement): JsonElement {
+        val function = tool.jsonObject.getValue("function").jsonObject
+        return JsonObject(function - "parameters" + ("input_schema" to function.getValue("parameters")))
+    }
 
     /** A tool whose arguments are all required strings, given as each name with its hint to the model. */
     private fun stringTool(name: String, description: String, properties: Map<String, String>): JsonElement = tool(

@@ -179,6 +179,20 @@ class OpenAiChatServiceTests {
     }
 
     @Test
+    fun `an account out of credit is told apart from one that asks too often`() {
+        fun status(type: String, code: String) = assertFailsWith<HttpError.Status> {
+            val body = """{"error":{"message":"No","type":"$type","param":null,"code":"$code"}}"""
+            runBlocking { collected(OpenAiChatService(answering(body, status = 429).client).streamChat(endpoint(), request)) }
+        }.code
+
+        assertEquals(402, status("insufficient_quota", "insufficient_quota"))
+        assertEquals(402, status("insufficient_quota", "credit_balance_exhausted"))
+        assertEquals(402, status("insufficient_quota", "project_spend_limit_exceeded"))
+        assertEquals(429, status("requests", "rate_limit_exceeded"))
+        assertEquals(429, status("rate_limit_error", "slow_down"))
+    }
+
+    @Test
     fun `a refusal is put into words wherever the service wrote them, and never with the key`() {
         fun refusal(body: String) = assertFailsWith<HttpError.Status> {
             runBlocking { OpenAiChatService(answering(body, status = 400).client).fetchModels(endpoint()) }

@@ -16,7 +16,7 @@ enum class ErrorKind {
     MEMORY_FULL, MEMORY_NOT_STORED, MEMORY_TIDY_NOT_SAVED,
     RESEARCH_NOT_CONFIGURED, RESEARCH_SEARCH_FAILED, RESEARCH_NOTHING_FOUND, RESEARCH_NOTHING_READABLE, RESEARCH_NOTHING_RELEVANT,
     CLOUD_NOT_SET_UP, CLOUD_KEY_REJECTED, CLOUD_LIMIT_REACHED, CLOUD_MODEL_NOT_FOUND, CLOUD_PROVIDER_TROUBLE, CLOUD_ADDRESS_REFUSED,
-    CLOUD_UNREACHABLE, CLOUD_KEY_UNREADABLE,
+    CLOUD_OUT_OF_CREDIT, CLOUD_UNREACHABLE, CLOUD_KEY_UNREADABLE,
 }
 
 /**
@@ -45,7 +45,8 @@ data class ErrorViewConfiguration(val kind: ErrorKind, val detail: String = "", 
             ErrorKind.SERVER, ErrorKind.UNREACHABLE, ErrorKind.SERVER_NOT_CONFIGURED, ErrorKind.PICTURE_FAILED, ErrorKind.PICTURE_TIMED_OUT,
             ErrorKind.RESEARCH_SEARCH_FAILED, ErrorKind.RESEARCH_NOTHING_FOUND, ErrorKind.RESEARCH_NOTHING_READABLE, ErrorKind.RESEARCH_NOTHING_RELEVANT,
             // Of a cloud provider's failures, only those that may pass: a key or an address is put right in the settings.
-            ErrorKind.CLOUD_LIMIT_REACHED, ErrorKind.CLOUD_PROVIDER_TROUBLE, ErrorKind.CLOUD_UNREACHABLE, ErrorKind.CLOUD_KEY_UNREADABLE,
+            ErrorKind.CLOUD_LIMIT_REACHED, ErrorKind.CLOUD_OUT_OF_CREDIT,
+            ErrorKind.CLOUD_PROVIDER_TROUBLE, ErrorKind.CLOUD_UNREACHABLE, ErrorKind.CLOUD_KEY_UNREADABLE,
         )
 
         /** Sorts a failure into a kind. One the app does not know is shown in its own words, cut short. */
@@ -75,6 +76,7 @@ data class ErrorViewConfiguration(val kind: ErrorKind, val detail: String = "", 
             CloudFailureKind.NOT_SET_UP -> ErrorKind.CLOUD_NOT_SET_UP
             CloudFailureKind.KEY_REJECTED -> ErrorKind.CLOUD_KEY_REJECTED
             CloudFailureKind.LIMIT_REACHED -> ErrorKind.CLOUD_LIMIT_REACHED
+            CloudFailureKind.OUT_OF_CREDIT -> ErrorKind.CLOUD_OUT_OF_CREDIT
             CloudFailureKind.MODEL_NOT_FOUND -> ErrorKind.CLOUD_MODEL_NOT_FOUND
             CloudFailureKind.PROVIDER_TROUBLE -> ErrorKind.CLOUD_PROVIDER_TROUBLE
             CloudFailureKind.ADDRESS_REFUSED -> ErrorKind.CLOUD_ADDRESS_REFUSED

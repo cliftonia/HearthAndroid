@@ -2,7 +2,8 @@
 <!--
   The app talks to a server the user names themselves, which on a home network or a VPN is often
   plain HTTP. Plain HTTP is used only when the address is typed with http://; a bare host is taken
-  to be HTTPS. Web pages found by a search are fetched over HTTPS only, whatever this file says.
+  to be HTTPS. This file cannot name a range of addresses, so it lets plain HTTP through, and the app's
+  one web client (HearthHttp) refuses it to anything but this phone and the user's own network. Web pages found by a search are fetched over HTTPS only, whatever this file says.
   Lint's warning about plain HTTP is answered here, deliberately: the user chooses their own servers.
 -->
 <network-security-config xmlns:tools="http://schemas.android.com/tools">

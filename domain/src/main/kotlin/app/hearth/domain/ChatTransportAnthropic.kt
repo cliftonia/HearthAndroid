@@ -8,12 +8,14 @@ import app.hearth.data.AnthropicOutputConfigDto
 import app.hearth.data.AnthropicService
 import app.hearth.data.AnthropicStreamEventDto
 import app.hearth.data.AnthropicThinkingDto
+import app.hearth.data.OllamaTools
+import app.hearth.data.ToolCallPieceDto
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 
-// The transport for Anthropic's own Messages API. No tool is offered.
+// The transport for Anthropic's own Messages API.
 
 /** What the API's list said of a model, kept for the requests made to it afterwards. */
 internal data class AnthropicModelTraits(
@@ -85,11 +87,15 @@ internal object AnthropicTransport {
         ChatTransport.timedReply(now) { emit ->
             var promptTokens: Int? = null
             var outputTokens: Int? = null
+            val calls = ToolCallCollector()
             service.streamMessages(endpoint.forService(), body).collect { event ->
                 delta(event)?.let { emit(it) }
+                event.contentBlock?.takeIf { it.type == "tool_use" }?.let { calls.add(ToolCallPieceDto(it.name, null)) }
+                event.delta?.partialJson?.let { calls.add(ToolCallPieceDto(null, it)) }
                 promptTokens = event.message?.usage?.promptTokens ?: promptTokens
                 outputTokens = event.usage?.outputTokens ?: event.message?.usage?.outputTokens ?: outputTokens
             }
+            calls.deltas().forEach { emit(it) }
             if (promptTokens != null || outputTokens != null) TokenCounts(prompt = promptTokens, output = outputTokens) else null
         }
 
@@ -99,9 +105,15 @@ internal object AnthropicTransport {
      */
     fun chatModel(dto: AnthropicModelDto): ChatModel {
         val id = ModelAddress.of(CloudProviderKind.ANTHROPIC, dto.id).id
-        val capabilities = dto.capabilities ?: return ChatModel.undescribed(id)
+        val capabilities = dto.capabilities ?: return ChatModel.undescribed(id, canUseTools = true)
         val sees = capabilities.imageInput?.supported
-        return ChatModel(id = id, canThink = capabilities.thinking?.supported ?: false, canSee = sees ?: true, isUndescribed = sees == null)
+        return ChatModel(
+            id = id,
+            canThink = capabilities.thinking?.supported ?: false,
+            canSee = sees ?: true,
+            canUseTools = true,
+            isUndescribed = sees == null,
+        )
     }
 
     /**
@@ -129,6 +141,7 @@ internal object AnthropicTransport {
             messages = request.messages.mapNotNull(::messageDto),
             thinking = thinking,
             outputConfig = effort?.let(::AnthropicOutputConfigDto),
+            tools = request.tools?.map(OllamaTools::forAnthropic),
         )
     }
 
@@ -142,15 +155,13 @@ internal object AnthropicTransport {
 
     /**
      * One message in blocks, its pictures first; `null` for the instructions, which go apart, and for one with
-     * nothing in it. A tool's result is given as the user's, since no tool is offered.
+     * nothing in it.
      */
     private fun messageDto(message: PromptMessage): AnthropicMessageDto? {
-        if (message.role == PromptRole.SYSTEM) return null
-        val isUser = message.role != PromptRole.ASSISTANT
-        val pictures = if (isUser) message.images.map(AnthropicContentBlockDto::imageJpeg) else emptyList()
-        val content = pictures + listOfNotNull(message.text.takeIf { it.isNotEmpty() }?.let(AnthropicContentBlockDto::text))
-        if (content.isEmpty()) return null
-        return AnthropicMessageDto(role = if (isUser) "user" else "assistant", content = content)
+        val sent = message.takeIf { it.role != PromptRole.SYSTEM }?.forCloud() ?: return null
+        val words = sent.text.takeIf { it.isNotEmpty() }?.let(AnthropicContentBlockDto::text)
+        val pictures = sent.images.map(AnthropicContentBlockDto::imageJpeg)
+        return AnthropicMessageDto(role = sent.role.name.lowercase(Locale.ROOT), content = pictures + listOfNotNull(words))
     }
 
     /** The words or the thinking an event adds; `null` for every other event. */

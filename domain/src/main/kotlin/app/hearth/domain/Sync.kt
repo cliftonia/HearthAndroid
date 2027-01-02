@@ -106,6 +106,9 @@ sealed interface SyncFailureKind {
     /** The hub could not be reached. */
     data object Unreachable : SyncFailureKind
 
+    /** The hub's address is plain HTTP out on the internet, where nothing is sent. */
+    data object AddressRefused : SyncFailureKind
+
     /** The hub wants an access token and none is saved. */
     data object TokenNeeded : SyncFailureKind
 
